@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Tema-tokens. Mørkt tema er standard; lyst tema aktiveres ved class="light" på <html>.
+ */
+:root {
+  --app-bg: 12 24 38;            /* #0c1826 */
+  --app-surface: 19 36 54;       /* #132436 */
+  --app-surface-deep: 12 24 38;  /* inputs */
+  --app-surface-2: 29 58 84;     /* #1d3a54 */
+  --app-text: 248 250 252;       /* slate-50 */
+  --app-muted: 148 163 184;      /* slate-400 */
+  --app-border: 255 255 255;
+  --app-hover: 255 255 255;
+  --app-strength: 219 192 103;   /* gull #DBC067 */
+  --app-cardio: 56 189 248;      /* sky-400 #38BDF8 */
+  --app-danger: 248 113 113;     /* red-400 */
+  --app-success: 74 222 128;     /* green-400 */
+
+  --chart-grid: 255 255 255;
+  --chart-tick: 203 213 225;
+  --chart-tooltip-bg: 29 58 84;
+}
+
+:root.light {
+  --app-bg: 241 245 249;         /* slate-100 */
+  --app-surface: 255 255 255;    /* hvit */
+  --app-surface-deep: 248 250 252;
+  --app-surface-2: 226 232 240;  /* slate-200 */
+  --app-text: 15 23 42;          /* slate-900 */
+  --app-muted: 71 85 105;        /* slate-600 */
+  --app-border: 15 23 42;
+  --app-hover: 15 23 42;
+  --app-strength: 180 132 18;    /* dyp gull for god kontrast på hvit */
+  --app-cardio: 2 132 199;       /* sky-600 */
+  --app-danger: 220 38 38;       /* red-600 */
+  --app-success: 22 163 74;      /* green-600 */
+
+  --chart-grid: 15 23 42;
+  --chart-tick: 51 65 85;
+  --chart-tooltip-bg: 255 255 255;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-app-bg text-app-text font-body antialiased;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  html:not(.light) body {
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(219, 192, 103, 0.09), transparent),
+      radial-gradient(ellipse 60% 40% at 90% 10%, rgba(56, 189, 248, 0.05), transparent);
+    background-attachment: fixed;
+  }
+  html.light select option {
+    color: #0f172a;
+    background: #fff;
+  }
+  /* Skjul piler på number input for renere mobil-UI */
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl bg-app-surface/95 border border-app-border/15 shadow-sm;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-app-strength px-4 py-2.5 text-sm font-semibold text-brand-blue-deep
+      transition active:scale-[0.98] hover:brightness-110 disabled:opacity-50 disabled:pointer-events-none;
+  }
+  html.light .btn-primary {
+    @apply text-white;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-app-border/20 px-3.5 py-2 text-sm font-medium text-app-text
+      transition hover:bg-app-hover/10 active:bg-app-hover/15 disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-app-danger/40 bg-app-danger/10 px-3.5 py-2 text-sm font-medium text-app-danger
+      transition hover:bg-app-danger/20 disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .input-field {
+    @apply w-full rounded-xl border border-app-border/20 bg-app-surface-deep px-3 py-2 text-sm text-app-text
+      outline-none placeholder:text-app-muted/70 focus:border-app-strength;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition;
+  }
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+}
