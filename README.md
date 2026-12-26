@@ -41,6 +41,15 @@ npm run build    # type-sjekk (tsc -b) + produksjonsbygg
 npm run icons    # regenererer PNG-ikoner fra public/icons/icon.svg
 ```
 
+For å kjøre integrasjonstesten mot lokal Supabase (Docker, med `styrk` i exposed schemas og `supabase/schema.sql` kjørt):
+
+```bash
+TEST_SUPABASE_URL="http://127.0.0.1:54321" \
+TEST_SUPABASE_ANON_KEY="<publishable/anon-key>" \
+TEST_SUPABASE_SERVICE_ROLE_KEY="<service-role/secret-key>" \
+npx vitest run --config /dev/null --environment jsdom tests/integration/supabase.int.test.ts
+```
+
 ## Lokal modus vs. sky-modus
 
 Appen leser `VITE_SUPABASE_URL` og `VITE_SUPABASE_ANON_KEY` ved byggetid:
