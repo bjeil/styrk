@@ -2,7 +2,7 @@
 
 Installérbar PWA for å sette opp øktplaner med øvelser og supersett, og logge gjennomføring av både **styrke- og kondisjonstrening** — med offline-støtte, sky-synkronisering, statistikk og CSV-eksport.
 
-Implementerer idéen **IronLog** fra [`bjeil/notes`](https://github.com/bjeil/notes/blob/main/docs/ideas/ironlog.md), bygget med samme tekniske stack og mønstre som [`bjeil/belast`](https://github.com/bjeil/belast).
+Implementerer idéen **Styrk** (tidligere IronLog) fra [`bjeil/notes`](https://github.com/bjeil/notes/blob/main/docs/ideas/styrk.md), bygget med samme tekniske stack og mønstre som [`bjeil/belast`](https://github.com/bjeil/belast).
 
 ## Funksjoner
 
@@ -61,7 +61,9 @@ Se `.env.example` for lokal testing.
 
 ## Oppsett av Supabase (sky-modus)
 
-1. Opprett et nytt prosjekt på [supabase.com](https://supabase.com).
+> Styrk bruker det delte Supabase-prosjektet **sandbox** (samme prosjekt som `belast`), isolert i sitt eget Postgres-skjema `styrk`. Merk at Auth-innstillinger som **Confirm email** gjelder for hele prosjektet.
+
+1. Opprett et nytt prosjekt på [supabase.com](https://supabase.com) (eller gjenbruk et eksisterende prosjekt med eget skjema).
 2. Kjør hele [`supabase/schema.sql`](supabase/schema.sql) i **SQL Editor**. Skriptet lager skjemaet `styrk` med tabellene `exercises`, `workouts` og `sessions`, indekser og RLS-policyer.
 3. Gå til **Project Settings → API → Exposed schemas** og legg til `styrk`.
 4. Gå til **Authentication → Providers → Email** og slå av **Confirm email**.
@@ -77,7 +79,7 @@ Se `.env.example` for lokal testing.
 
 ## Merk om Row Level Security (RLS)
 
-Idénotatet i `bjeil/notes` nevnte at RLS ikke var nødvendig fordi øvelsene ikke er sensitive. I `supabase/schema.sql` er **RLS likevel aktivert** med eier-policyer (`user_id = auth.uid()`), fordi Supabase sin anon-nøkkel er offentlig i nettleseren og RLS er den eneste måten å sikre at hver bruker kun ser og endrer sine egne øvelser, øktplaner og logger.
+Idénotatet i `bjeil/notes` nevnte at RLS ikke var nødvendig fordi øvelsene ikke er sensitive. I `supabase/schema.sql` er **RLS likevel aktivert** med eier-policyer (`user_id = (select auth.uid())`), fordi Supabase sin anon-nøkkel er offentlig i nettleseren og RLS er den eneste måten å sikre at hver bruker kun ser og endrer sine egne øvelser, øktplaner og logger.
 
 ## Kjente begrensninger
 
