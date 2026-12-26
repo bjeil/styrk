@@ -49,6 +49,7 @@ create table if not exists styrk.sessions (
 
 create index if not exists sessions_user_id_idx on styrk.sessions(user_id);
 create index if not exists sessions_user_date_idx on styrk.sessions(user_id, date);
+create index if not exists sessions_workout_id_idx on styrk.sessions(workout_id);
 
 -- Tilganger
 grant usage on schema styrk to anon, authenticated;
@@ -66,27 +67,27 @@ drop policy if exists exercises_insert_own on styrk.exercises;
 drop policy if exists exercises_update_own on styrk.exercises;
 drop policy if exists exercises_delete_own on styrk.exercises;
 
-create policy exercises_select_own on styrk.exercises for select using (user_id = auth.uid());
-create policy exercises_insert_own on styrk.exercises for insert with check (user_id = auth.uid());
-create policy exercises_update_own on styrk.exercises for update using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy exercises_delete_own on styrk.exercises for delete using (user_id = auth.uid());
+create policy exercises_select_own on styrk.exercises for select using (user_id = (select auth.uid()));
+create policy exercises_insert_own on styrk.exercises for insert with check (user_id = (select auth.uid()));
+create policy exercises_update_own on styrk.exercises for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy exercises_delete_own on styrk.exercises for delete using (user_id = (select auth.uid()));
 
 drop policy if exists workouts_select_own on styrk.workouts;
 drop policy if exists workouts_insert_own on styrk.workouts;
 drop policy if exists workouts_update_own on styrk.workouts;
 drop policy if exists workouts_delete_own on styrk.workouts;
 
-create policy workouts_select_own on styrk.workouts for select using (user_id = auth.uid());
-create policy workouts_insert_own on styrk.workouts for insert with check (user_id = auth.uid());
-create policy workouts_update_own on styrk.workouts for update using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy workouts_delete_own on styrk.workouts for delete using (user_id = auth.uid());
+create policy workouts_select_own on styrk.workouts for select using (user_id = (select auth.uid()));
+create policy workouts_insert_own on styrk.workouts for insert with check (user_id = (select auth.uid()));
+create policy workouts_update_own on styrk.workouts for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy workouts_delete_own on styrk.workouts for delete using (user_id = (select auth.uid()));
 
 drop policy if exists sessions_select_own on styrk.sessions;
 drop policy if exists sessions_insert_own on styrk.sessions;
 drop policy if exists sessions_update_own on styrk.sessions;
 drop policy if exists sessions_delete_own on styrk.sessions;
 
-create policy sessions_select_own on styrk.sessions for select using (user_id = auth.uid());
-create policy sessions_insert_own on styrk.sessions for insert with check (user_id = auth.uid());
-create policy sessions_update_own on styrk.sessions for update using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy sessions_delete_own on styrk.sessions for delete using (user_id = auth.uid());
+create policy sessions_select_own on styrk.sessions for select using (user_id = (select auth.uid()));
+create policy sessions_insert_own on styrk.sessions for insert with check (user_id = (select auth.uid()));
+create policy sessions_update_own on styrk.sessions for update using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy sessions_delete_own on styrk.sessions for delete using (user_id = (select auth.uid()));
