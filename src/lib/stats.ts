@@ -107,6 +107,74 @@ export function countExercisesByBodyPart(exercises: Exercise[]): {
   };
 }
 
+export interface LoggedBodyPartStat {
+  bodyPart: BodyPart;
+  loggedCount: number;
+  totalSets: number;
+  catalogCount: number;
+}
+
+/**
+ * Teller loggede øvelsesgjennomføringer og totalt antall sett per kroppsdel i angitte økter,
+ * samt antall øvelser i katalogen som sekundær kontekst.
+ */
+export function countLoggedByBodyPart(
+  sessions: Session[],
+  exercises: Exercise[]
+): {
+  byBodyPart: LoggedBodyPartStat[];
+  cardioLoggedCount: number;
+  cardioCatalogCount: number;
+} {
+  const activeExercises = exercises.filter((e) => !e.deleted);
+  const exMap = new Map(activeExercises.map((e) => [e.id, e]));
+  const catalogCounts = new Map<BodyPart, number>();
+  const loggedCounts = new Map<BodyPart, number>();
+  const setCounts = new Map<BodyPart, number>();
+  for (const bp of BODY_PARTS) {
+    catalogCounts.set(bp, 0);
+    loggedCounts.set(bp, 0);
+    setCounts.set(bp, 0);
+  }
+
+  let cardioCatalogCount = 0;
+  for (const ex of activeExercises) {
+    if (ex.type === 'cardio') {
+      cardioCatalogCount++;
+    } else if (ex.bodyPart) {
+      catalogCounts.set(ex.bodyPart, (catalogCounts.get(ex.bodyPart) ?? 0) + 1);
+    }
+  }
+
+  let cardioLoggedCount = 0;
+  for (const s of sessions) {
+    if (s.deleted) continue;
+    for (const entry of flattenEntries<LoggedExercise>(s.items)) {
+      const ex = exMap.get(entry.exerciseId);
+      if (!ex) continue;
+      if (ex.type === 'cardio') {
+        cardioLoggedCount++;
+      } else if (ex.bodyPart) {
+        loggedCounts.set(ex.bodyPart, (loggedCounts.get(ex.bodyPart) ?? 0) + 1);
+        if (entry.sets != null && entry.sets > 0) {
+          setCounts.set(ex.bodyPart, (setCounts.get(ex.bodyPart) ?? 0) + entry.sets);
+        }
+      }
+    }
+  }
+
+  return {
+    byBodyPart: BODY_PARTS.map((bp) => ({
+      bodyPart: bp,
+      loggedCount: loggedCounts.get(bp) ?? 0,
+      totalSets: setCounts.get(bp) ?? 0,
+      catalogCount: catalogCounts.get(bp) ?? 0
+    })),
+    cardioLoggedCount,
+    cardioCatalogCount
+  };
+}
+
 export interface ExerciseSessionCount {
   exercise: Exercise;
   sessionCount: number;

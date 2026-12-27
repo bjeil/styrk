@@ -101,6 +101,11 @@ export function ItemsEditor({
       mode === 'log' && sessionDate
         ? lastPerformance(sessions, entry.exerciseId, sessionDate, excludeSessionId)
         : null;
+    const hasLastValues =
+      lastPerf != null &&
+      (isCardio
+        ? lastPerf.durationMin != null || lastPerf.intensity != null
+        : lastPerf.sets != null || lastPerf.reps != null || lastPerf.weightKg != null);
     const unit = durationUnits[entry.uid] ?? 'min';
 
     const displayDuration =
@@ -109,6 +114,37 @@ export function ItemsEditor({
         : unit === 'hr'
           ? Math.round((entry.durationMin / 60) * 100) / 100
           : entry.durationMin;
+
+    const lastDurationPlaceholder =
+      lastPerf?.durationMin == null
+        ? unit === 'hr'
+          ? '1'
+          : '45'
+        : unit === 'hr'
+          ? String(Math.round((lastPerf.durationMin / 60) * 100) / 100)
+          : String(lastPerf.durationMin);
+
+    function applyLastPerformance() {
+      if (!lastPerf) return;
+      if (isCardio) {
+        onChange(
+          updateEntry(list, entry.uid, (e) => ({
+            ...e,
+            durationMin: lastPerf.durationMin ?? e.durationMin,
+            intensity: lastPerf.intensity ?? e.intensity
+          }))
+        );
+      } else {
+        onChange(
+          updateEntry(list, entry.uid, (e) => ({
+            ...e,
+            sets: lastPerf.sets ?? e.sets,
+            reps: lastPerf.reps ?? e.reps,
+            weightKg: lastPerf.weightKg ?? e.weightKg
+          }))
+        );
+      }
+    }
 
     return (
       <div
@@ -128,9 +164,25 @@ export function ItemsEditor({
               </Badge>
             </div>
             {mode === 'log' && (
-              <p className="text-[11px] text-app-muted mt-0.5">
-                {formatLastPerformance(lastPerf, Boolean(isCardio))}
-              </p>
+              <div className="flex items-center flex-wrap gap-1.5 mt-0.5">
+                <p className="text-[11px] text-app-muted">
+                  {formatLastPerformance(lastPerf, Boolean(isCardio))}
+                </p>
+                {hasLastValues && (
+                  <button
+                    type="button"
+                    onClick={applyLastPerformance}
+                    aria-label="Bruk forrige verdier"
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                      isCardio
+                        ? 'border-app-cardio/40 text-app-cardio hover:bg-app-cardio/10'
+                        : 'border-app-strength/40 text-app-strength hover:bg-app-strength/10'
+                    }`}
+                  >
+                    Bruk forrige
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -210,7 +262,7 @@ export function ItemsEditor({
             <div className="col-span-5">
               <NumberInput
                 label={`Tid (${unit === 'hr' ? 'timer' : 'min'})`}
-                placeholder={unit === 'hr' ? '1' : '45'}
+                placeholder={lastDurationPlaceholder}
                 min={0}
                 step={unit === 'hr' ? '0.25' : '1'}
                 value={displayDuration}
@@ -246,7 +298,7 @@ export function ItemsEditor({
             <div className="col-span-4">
               <NumberInput
                 label="Intensitet (1–10)"
-                placeholder="7"
+                placeholder={lastPerf?.intensity != null ? String(lastPerf.intensity) : '7'}
                 min={1}
                 step={1}
                 value={entry.intensity}
@@ -261,7 +313,7 @@ export function ItemsEditor({
           <div className="grid grid-cols-3 gap-2">
             <NumberInput
               label="Sett"
-              placeholder="3"
+              placeholder={lastPerf?.sets != null ? String(lastPerf.sets) : '3'}
               min={0}
               step={1}
               value={entry.sets}
@@ -271,7 +323,7 @@ export function ItemsEditor({
             />
             <NumberInput
               label="Reps"
-              placeholder="8"
+              placeholder={lastPerf?.reps != null ? String(lastPerf.reps) : '8'}
               min={0}
               step={1}
               value={entry.reps}
@@ -281,7 +333,7 @@ export function ItemsEditor({
             />
             <NumberInput
               label="Vekt (kg)"
-              placeholder="60"
+              placeholder={lastPerf?.weightKg != null ? String(lastPerf.weightKg) : '60'}
               min={0}
               step="0.5"
               value={entry.weightKg}

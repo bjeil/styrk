@@ -57,7 +57,7 @@ export function WorkoutsPage({
         </div>
         <button
           type="button"
-          onClick={() => setEditing({ name: '', items: [] })}
+          onClick={() => setEditing({ name: '', description: '', items: [] })}
           className="btn-primary"
         >
           + Ny plan
@@ -71,7 +71,7 @@ export function WorkoutsPage({
           action={
             <button
               type="button"
-              onClick={() => setEditing({ name: '', items: [] })}
+              onClick={() => setEditing({ name: '', description: '', items: [] })}
               className="btn-primary"
             >
               Lag første øktplan
@@ -86,7 +86,14 @@ export function WorkoutsPage({
               <button
                 key={w.id}
                 type="button"
-                onClick={() => setEditing({ id: w.id, name: w.name, items: w.items })}
+                onClick={() =>
+                  setEditing({
+                    id: w.id,
+                    name: w.name,
+                    description: w.description ?? '',
+                    items: w.items
+                  })
+                }
                 className="card w-full p-4 text-left hover:border-app-strength/40 transition space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -96,6 +103,9 @@ export function WorkoutsPage({
                     {supersetCount > 0 && <Badge tone="cardio">{supersetCount} ss</Badge>}
                   </div>
                 </div>
+                {w.description && (
+                  <p className="text-xs text-app-text/80 line-clamp-2">{w.description}</p>
+                )}
                 {w.items.length > 0 && (
                   <p className="text-xs text-app-muted line-clamp-2">
                     {w.items

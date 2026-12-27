@@ -14,7 +14,7 @@ import {
   buildLast30DaysTable,
   computeSummaryStats,
   computeWeightTrend,
-  countExercisesByBodyPart,
+  countLoggedByBodyPart,
   countSessionsPerExercise,
   filterSessionsByPeriod,
   type StatsPeriod
@@ -54,6 +54,8 @@ export function StatsPage({
   );
   const [trendExerciseId, setTrendExerciseId] = useState<string>('');
   const [tableFilterId, setTableFilterId] = useState<string>('');
+  const [exerciseSort, setExerciseSort] = useState<'count' | 'name'>('count');
+  const [hideZeroExercises, setHideZeroExercises] = useState(false);
 
   const filteredSessions = useMemo(
     () => filterSessionsByPeriod(sessions, period, today),
@@ -79,12 +81,24 @@ export function StatsPage({
     [filteredSessions, exMap]
   );
 
-  const bodyPartCounts = useMemo(() => countExercisesByBodyPart(exercises), [exercises]);
+  const bodyPartStats = useMemo(
+    () => countLoggedByBodyPart(filteredSessions, exercises),
+    [filteredSessions, exercises]
+  );
 
   const sessionsPerExercise = useMemo(
     () => countSessionsPerExercise(filteredSessions, exercises),
     [filteredSessions, exercises]
   );
+  const displayedSessionsPerExercise = useMemo(() => {
+    const list = hideZeroExercises
+      ? sessionsPerExercise.filter((x) => x.sessionCount > 0)
+      : [...sessionsPerExercise];
+    if (exerciseSort === 'name') {
+      list.sort((a, b) => a.exercise.name.localeCompare(b.exercise.name, 'nb'));
+    }
+    return list;
+  }, [sessionsPerExercise, exerciseSort, hideZeroExercises]);
   const maxSessionCount = Math.max(1, ...sessionsPerExercise.map((x) => x.sessionCount));
 
   const trendData = useMemo(
@@ -225,23 +239,38 @@ export function StatsPage({
         )}
       </section>
 
-      {/* Øvelser per kroppsdel */}
+      {/* Trening per kroppsdel */}
       <section className="card p-4 space-y-3">
-        <h3 className="text-sm font-bold text-app-text">Øvelser per kroppsdel</h3>
+        <div className="space-y-0.5">
+          <h3 className="text-sm font-bold text-app-text">
+            Trening per kroppsdel ({PERIOD_LABELS[period]})
+          </h3>
+          <p className="text-[11px] text-app-muted">
+            Antall loggede øvelser og sett i valgt periode
+          </p>
+        </div>
         <div className="grid grid-cols-3 gap-2">
-          {bodyPartCounts.byBodyPart.map(({ bodyPart, count }) => (
+          {bodyPartStats.byBodyPart.map(({ bodyPart, loggedCount, totalSets, catalogCount }) => (
             <div
               key={bodyPart}
-              className="rounded-xl bg-app-surface-deep border border-app-border/10 p-2.5 text-center"
+              className="rounded-xl bg-app-surface-deep border border-app-border/10 p-2.5 text-center space-y-0.5"
             >
-              <div className="text-lg font-bold tabular-nums text-app-strength">{count}</div>
-              <div className="text-[11px] text-app-muted">{BODY_PART_LABELS[bodyPart]}</div>
+              <div className="text-lg font-bold tabular-nums text-app-strength">{loggedCount}</div>
+              <div className="text-[11px] text-app-text font-medium">{BODY_PART_LABELS[bodyPart]}</div>
+              <div className="text-[10px] text-app-muted tabular-nums">
+                {totalSets > 0
+                  ? `${totalSets} sett · ${catalogCount} i kat.`
+                  : `${catalogCount} i katalog`}
+              </div>
             </div>
           ))}
-          <div className="rounded-xl bg-app-surface-deep border border-app-cardio/30 p-2.5 text-center col-span-3 flex items-center justify-between px-4">
+          <div className="rounded-xl bg-app-surface-deep border border-app-cardio/30 p-2.5 col-span-3 flex items-center justify-between px-4">
             <span className="text-xs text-app-muted">Cardioøvelser</span>
-            <span className="text-base font-bold tabular-nums text-app-cardio">
-              {bodyPartCounts.cardioCount}
+            <span className="text-sm font-bold tabular-nums text-app-cardio">
+              {bodyPartStats.cardioLoggedCount} logget{' '}
+              <span className="text-[11px] font-normal text-app-muted">
+                ({bodyPartStats.cardioCatalogCount} i kat.)
+              </span>
             </span>
           </div>
         </div>
@@ -249,14 +278,58 @@ export function StatsPage({
 
       {/* Økter per øvelse */}
       <section className="card p-4 space-y-3">
-        <h3 className="text-sm font-bold text-app-text">
-          Økter per øvelse ({PERIOD_LABELS[period]})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-app-text">
+            Økter per øvelse ({PERIOD_LABELS[period]})
+          </h3>
+          {sessionsPerExercise.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={exerciseSort === 'count'}
+                onClick={() => setExerciseSort('count')}
+                className={`chip py-0.5 text-[10px] ${
+                  exerciseSort === 'count'
+                    ? 'border-app-strength bg-app-strength/20 text-app-text'
+                    : 'border-app-border/15 text-app-muted'
+                }`}
+              >
+                Flest økter
+              </button>
+              <button
+                type="button"
+                aria-pressed={exerciseSort === 'name'}
+                onClick={() => setExerciseSort('name')}
+                className={`chip py-0.5 text-[10px] ${
+                  exerciseSort === 'name'
+                    ? 'border-app-strength bg-app-strength/20 text-app-text'
+                    : 'border-app-border/15 text-app-muted'
+                }`}
+              >
+                A–Å
+              </button>
+              <button
+                type="button"
+                aria-pressed={hideZeroExercises}
+                onClick={() => setHideZeroExercises((prev) => !prev)}
+                className={`chip py-0.5 text-[10px] ${
+                  hideZeroExercises
+                    ? 'border-app-cardio bg-app-cardio/20 text-app-text'
+                    : 'border-app-border/15 text-app-muted'
+                }`}
+              >
+                Skjul 0
+              </button>
+            </div>
+          )}
+        </div>
         {sessionsPerExercise.length === 0 ? (
           <p className="text-xs text-app-muted">Ingen øvelser i katalogen ennå.</p>
+        ) : displayedSessionsPerExercise.length === 0 ? (
+          <p className="text-xs text-app-muted">Ingen øvelser logget i valgt periode.</p>
         ) : (
           <div className="space-y-2">
-            {sessionsPerExercise.map(({ exercise, sessionCount }) => (
+            {displayedSessionsPerExercise.map(({ exercise, sessionCount }) => (
               <div key={exercise.id} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-app-text font-medium truncate pr-2">

@@ -304,6 +304,7 @@ export default function App() {
               setUserId(null);
             }}
             sessions={sessions}
+            workouts={workouts}
             exercises={exercises}
           />
         )}

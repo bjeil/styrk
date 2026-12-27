@@ -4,6 +4,7 @@ import {
   computeSummaryStats,
   computeWeightTrend,
   countExercisesByBodyPart,
+  countLoggedByBodyPart,
   countSessionsPerExercise,
   filterSessionsByPeriod
 } from '../src/lib/stats';
@@ -147,6 +148,37 @@ describe('stats', () => {
       ['run', 2],
       ['curl', 1]
     ]);
+  });
+
+  it('counts logged exercises and sets by body part for filtered sessions', () => {
+    const recent = filterSessionsByPeriod(sessions, '7d', '2026-12-26');
+    const bp = countLoggedByBodyPart(recent, exercises);
+    expect(bp.cardioLoggedCount).toBe(1);
+    expect(bp.cardioCatalogCount).toBe(1);
+    // s1 has 2 squat entries (3 + 2 = 5 sets) and 1 curl entry (3 sets)
+    expect(bp.byBodyPart.find((x) => x.bodyPart === 'legs')).toEqual({
+      bodyPart: 'legs',
+      loggedCount: 2,
+      totalSets: 5,
+      catalogCount: 1
+    });
+    expect(bp.byBodyPart.find((x) => x.bodyPart === 'arms')).toEqual({
+      bodyPart: 'arms',
+      loggedCount: 1,
+      totalSets: 3,
+      catalogCount: 1
+    });
+    expect(bp.byBodyPart.find((x) => x.bodyPart === 'chest')).toEqual({
+      bodyPart: 'chest',
+      loggedCount: 0,
+      totalSets: 0,
+      catalogCount: 0
+    });
+
+    const allBp = countLoggedByBodyPart(sessions, exercises);
+    expect(allBp.cardioLoggedCount).toBe(2);
+    expect(allBp.byBodyPart.find((x) => x.bodyPart === 'legs')?.loggedCount).toBe(3);
+    expect(allBp.byBodyPart.find((x) => x.bodyPart === 'legs')?.totalSets).toBe(8);
   });
 
   it('computes max weight per day trend sorted ascending', () => {

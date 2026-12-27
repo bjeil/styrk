@@ -25,6 +25,7 @@ export interface WorkoutRow {
   id: string;
   user_id: string;
   name: string;
+  description: string | null;
   items: PlanItem[];
   updated_at: string;
   deleted: boolean;
@@ -78,6 +79,7 @@ export function workoutToRow(w: Workout): WorkoutRow {
     id: w.id,
     user_id: w.userId,
     name: w.name,
+    description: w.description ?? null,
     items: w.items,
     updated_at: w.updatedAt,
     deleted: w.deleted
@@ -89,6 +91,7 @@ export function rowToWorkout(row: WorkoutRow): Workout {
     id: row.id,
     userId: row.user_id,
     name: row.name,
+    description: row.description ?? undefined,
     items: Array.isArray(row.items) ? row.items : [],
     updatedAt: row.updated_at,
     deleted: Boolean(row.deleted),

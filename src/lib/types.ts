@@ -59,6 +59,7 @@ export type PlanItem =
 
 export interface Workout extends SyncFields {
   name: string;
+  description?: string;
   items: PlanItem[];
 }
 

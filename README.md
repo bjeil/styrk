@@ -6,21 +6,21 @@ Implementerer idéen **Styrk** (tidligere IronLog) fra [`bjeil/notes`](https://g
 
 ## Funksjoner
 
-- **Øvelser**: Lag og vedlikehold øvelser kategorisert som **styrke** (baseøvelse eller isolasjonsøvelse + kroppsdel: bein, core, bryst, rygg, skuldre, armer) eller **cardio**. Se historikk og vekttrend per øvelse.
-- **Planlagte økter (Økter)**: Sett opp gjenbrukbare økter med vilkårlig antall øvelser og **supersett** (uten nøsting), valgfrie sett/reps for styrke, og endre rekkefølge med ▲/▼.
-- **Logging (Logg)**: Månedskalender med egne markeringer for styrke og cardio. Logg fra planlagt økt eller egendefinert, tilpass fritt for den aktuelle økten, og logg både styrke- og cardioøkt samme dag.
-  - Styrke: sett, reps og vekt (kg) — viser **«Sist: …»** fra forrige økt med samme øvelse.
+- **Øvelser**: Lag og vedlikehold øvelser kategorisert som **styrke** (baseøvelse eller isolasjonsøvelse + kroppsdel: bein, core, bryst, rygg, skuldre, armer) eller **cardio**, med søk og filtrering på type og kroppsdel. Se historikk og vekttrend per øvelse.
+- **Planlagte økter (Økter)**: Sett opp gjenbrukbare økter med valgfri beskrivelse, vilkårlig antall øvelser og **supersett** (uten nøsting), valgfrie sett/reps for styrke, og endre rekkefølge med ▲/▼.
+- **Logging (Logg)**: Månedskalender med egne markeringer for styrke og cardio, samt kronologisk **Historikk**-visning med søk og økttypefilter. Logg fra planlagt økt eller egendefinert, tilpass fritt for den aktuelle økten, og logg både styrke- og cardioøkt samme dag.
+  - Styrke: sett, reps og vekt (kg) — viser **«Sist: …»** fra forrige økt med samme øvelse, dynamiske placeholders og én-trykks **«Bruk forrige»**.
   - Cardio: tid (min/timer-veksler) og intensitet (1–10).
   - Helhetsvurdering av økten (1–10) og fritekstkommentar.
 - **Statistikk**:
   - Periodefilter: 7 dager, 30 dager, 90 dager og alt.
   - Nøkkelkort (antall styrke-/cardioøkter, aktive dager, snitt-rating, cardiotid og totalt volum).
-  - Oversikt over antall øvelser per kroppsdel og antall økter per øvelse.
+  - Periodefiltrert oversikt over trening (loggede øvelser og sett) per kroppsdel og sorterbar oversikt over antall økter per øvelse (med «Skjul 0»).
   - Vekttrend per styrkeøvelse (linjediagram).
   - **30-dagerstabell** med styrke/cardio-markeringer per dag, gjennomsnittlig rating når begge økter er logget samme dag, og **øvelsesfilter** som viser sett/reps/vekt (eller tid/intensitet for cardio).
 - **Mørk/lys-modus**: Toggle i toppbaren og under Innstillinger.
 - **Offline-first**: Alle data lagres lokalt i IndexedDB (Dexie) og synkroniseres mot Supabase når nettet er tilgjengelig (sist-skrevet-vinner / last-write-wins med soft-delete tombstones).
-- **Eksport**: Semikolon-separert CSV (UTF-8 med BOM) via native delingsmeny på iOS/Android, med nedlasting som fallback.
+- **Eksport**: Semikolon-separert CSV for loggede økter (UTF-8 med BOM) og full sikkerhetskopi i JSON (øvelseskatalog, øktplaner og loggede økter) via native delingsmeny på iOS/Android, med nedlasting som fallback.
 
 ## Teknisk stack
 

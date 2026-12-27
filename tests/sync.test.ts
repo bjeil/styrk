@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { StyrkDB } from '../src/lib/db';
+import { StyrkDB, saveWorkout } from '../src/lib/db';
 import { SyncManager, type SyncClient } from '../src/lib/sync';
 import type { Exercise } from '../src/lib/types';
 
@@ -157,5 +157,35 @@ describe('SyncManager', () => {
 
     expect(store.exercises.get('ex-b')?.name).toBe('Ny lokalt');
     expect((await database.exercises.get('ex-b'))?.dirty).toBe(0);
+  });
+
+  it('round-trips workout description through saveWorkout and SyncManager push/pull', async () => {
+    const { store, client } = createMockClient();
+    const saved = await saveWorkout(
+      'u1',
+      { name: 'Helkropp A', description: '  Fokus på teknikk  ', items: [] },
+      database
+    );
+    expect(saved.description).toBe('Fokus på teknikk');
+
+    const mgr = new SyncManager(database, client, true);
+    await mgr.start('u1');
+    await mgr.syncNow();
+    mgr.stop();
+
+    expect(store.workouts.get(saved.id)?.description).toBe('Fokus på teknikk');
+    expect((await database.workouts.get(saved.id))?.dirty).toBe(0);
+
+    // Pull into a second local database
+    const db2 = new StyrkDB(`sync-db-pull-${Math.random()}`);
+    await db2.open();
+    const mgr2 = new SyncManager(db2, client, true);
+    await mgr2.start('u1');
+    await mgr2.syncNow();
+    mgr2.stop();
+
+    const pulled = await db2.workouts.get(saved.id);
+    expect(pulled?.description).toBe('Fokus på teknikk');
+    expect(pulled?.dirty).toBe(0);
   });
 });
