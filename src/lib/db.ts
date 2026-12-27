@@ -110,13 +110,14 @@ export async function listWorkouts(userId: string): Promise<Workout[]> {
 
 export async function saveWorkout(
   userId: string,
-  input: { id?: string; name: string; items: PlanItem[] },
+  input: { id?: string; name: string; description?: string; items: PlanItem[] },
   database: StyrkDB = db
 ): Promise<Workout> {
   const record: Workout = {
     id: input.id ?? makeId(),
     userId,
     name: input.name.trim(),
+    description: input.description?.trim() || undefined,
     items: input.items,
     updatedAt: nowIso(),
     deleted: false,

@@ -5,6 +5,7 @@ import type { BodyPart, Exercise, ExerciseType, PlanItem, StrengthKind } from '.
 export interface WorkoutDraft {
   id?: string;
   name: string;
+  description?: string;
   items: PlanItem[];
 }
 
@@ -54,19 +55,34 @@ export function WorkoutEditor({
         <div className="w-16" />
       </div>
 
-      <div className="card p-4">
-        <label htmlFor="workout-name" className="block text-xs font-medium text-app-muted mb-1">
-          Navn på øktplan
-        </label>
-        <input
-          id="workout-name"
-          type="text"
-          className="input-field"
-          value={draft.name}
-          onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
-          placeholder="F.eks. Helkropp A"
-          required
-        />
+      <div className="card p-4 space-y-3">
+        <div>
+          <label htmlFor="workout-name" className="block text-xs font-medium text-app-muted mb-1">
+            Navn på øktplan
+          </label>
+          <input
+            id="workout-name"
+            type="text"
+            className="input-field"
+            value={draft.name}
+            onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
+            placeholder="F.eks. Helkropp A"
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="workout-description" className="block text-xs font-medium text-app-muted mb-1">
+            Beskrivelse (valgfritt)
+          </label>
+          <textarea
+            id="workout-description"
+            rows={2}
+            className="input-field resize-none"
+            value={draft.description ?? ''}
+            onChange={(e) => setDraft((p) => ({ ...p, description: e.target.value }))}
+            placeholder="F.eks. fokus, oppvarming eller pausetider"
+          />
+        </div>
       </div>
 
       <div className="space-y-2">

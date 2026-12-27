@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { shareOrDownloadCsv } from '../lib/csv';
+import { shareOrDownloadCsv, shareOrDownloadFullBackup } from '../lib/csv';
 import type { SyncState } from '../lib/sync';
 import type { ThemeMode } from '../lib/theme';
-import type { Exercise, Session } from '../lib/types';
+import type { Exercise, Session, Workout } from '../lib/types';
 
 export function SettingsPage({
   theme,
@@ -13,6 +13,7 @@ export function SettingsPage({
   onSyncNow,
   onLogout,
   sessions,
+  workouts,
   exercises
 }: {
   theme: ThemeMode;
@@ -23,20 +24,33 @@ export function SettingsPage({
   onSyncNow: () => Promise<void>;
   onLogout: () => Promise<void>;
   sessions: Session[];
+  workouts: Workout[];
   exercises: Exercise[];
 }) {
   const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
 
-  async function handleExport() {
-    setExporting(true);
+  async function handleExportCsv() {
+    setExporting('csv');
     setExportMsg(null);
     try {
       const outcome = await shareOrDownloadCsv(sessions, exercises);
       if (outcome === 'shared') setExportMsg('CSV-fil delt.');
       else if (outcome === 'downloaded') setExportMsg('CSV-fil lastet ned.');
     } finally {
-      setExporting(false);
+      setExporting(null);
+    }
+  }
+
+  async function handleExportBackup() {
+    setExporting('json');
+    setExportMsg(null);
+    try {
+      const outcome = await shareOrDownloadFullBackup(exercises, workouts, sessions);
+      if (outcome === 'shared') setExportMsg('Sikkerhetskopi (JSON) delt.');
+      else if (outcome === 'downloaded') setExportMsg('Sikkerhetskopi (JSON) lastet ned.');
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -131,18 +145,29 @@ export function SettingsPage({
         <div>
           <h3 className="text-sm font-semibold text-app-text">Eksport av data</h3>
           <p className="text-xs text-app-muted mt-0.5">
-            Eksporter alle loggede økter til CSV (semikolon-separert, UTF-8 med BOM). På iOS og
-            Android åpnes delingsmenyen automatisk.
+            Eksporter loggede økter som CSV for Excel/Numbers, eller last ned en full
+            sikkerhetskopi (JSON) med øvelseskatalog, øktplaner og økter. På iOS og Android åpnes
+            delingsmenyen automatisk.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleExport()}
-          disabled={exporting}
-          className="btn-primary w-full"
-        >
-          {exporting ? 'Eksporterer…' : 'Eksporter / del CSV'}
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            disabled={exporting !== null}
+            className="btn-primary w-full"
+          >
+            {exporting === 'csv' ? 'Eksporterer…' : 'Eksporter / del CSV (loggede økter)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportBackup()}
+            disabled={exporting !== null}
+            className="btn-ghost w-full"
+          >
+            {exporting === 'json' ? 'Eksporterer…' : 'Full sikkerhetskopi (JSON)'}
+          </button>
+        </div>
         {exportMsg && (
           <p role="status" className="text-xs text-app-success font-medium">
             {exportMsg}

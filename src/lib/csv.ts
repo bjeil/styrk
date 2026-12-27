@@ -4,7 +4,8 @@ import {
   EXERCISE_TYPE_LABELS,
   STRENGTH_KIND_LABELS,
   type Exercise,
-  type Session
+  type Session,
+  type Workout
 } from './types';
 
 function escapeCsvCell(value: string | number | null | undefined): string {
@@ -92,22 +93,56 @@ export function csvFilename(date: string = todayIso()): string {
   return `styrk-eksport-${date}.csv`;
 }
 
-/** Deler CSV via native share sheet (iOS/Android) med nedlasting som fallback. */
-export async function shareOrDownloadCsv(
-  sessions: Session[],
+export function backupFilename(date: string = todayIso()): string {
+  return `styrk-backup-${date}.json`;
+}
+
+export interface FullBackupPayload {
+  version: 1;
+  exportedAt: string;
+  exercises: Omit<Exercise, 'userId' | 'dirty'>[];
+  workouts: Omit<Workout, 'userId' | 'dirty'>[];
+  sessions: Omit<Session, 'userId' | 'dirty'>[];
+}
+
+function stripSyncMeta<T extends { userId: string; dirty: 0 | 1 }>(
+  item: T
+): Omit<T, 'userId' | 'dirty'> {
+  const { userId: _userId, dirty: _dirty, ...rest } = item;
+  return rest;
+}
+
+/** Genererer portabel JSON-sikkerhetskopi med alle ikke-slettede øvelser, øktplaner og økter. */
+export function buildFullBackupJson(
   exercises: Exercise[],
-  date: string = todayIso()
+  workouts: Workout[],
+  sessions: Session[],
+  exportedAt: string = new Date().toISOString()
+): string {
+  const payload: FullBackupPayload = {
+    version: 1,
+    exportedAt,
+    exercises: exercises.filter((e) => !e.deleted).map(stripSyncMeta),
+    workouts: workouts.filter((w) => !w.deleted).map(stripSyncMeta),
+    sessions: sessions.filter((s) => !s.deleted).map(stripSyncMeta)
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+async function shareOrDownloadFile(
+  content: string,
+  filename: string,
+  mimeType: string,
+  shareTitle: string
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const csv = buildSessionsCsv(sessions, exercises);
-  const filename = csvFilename(date);
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const file = new File([blob], filename, { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([content], { type: mimeType });
+  const file = new File([blob], filename, { type: mimeType });
 
   const nav = typeof navigator !== 'undefined' ? navigator : undefined;
   if (nav && typeof nav.canShare === 'function' && typeof nav.share === 'function') {
     try {
       if (nav.canShare({ files: [file] })) {
-        await nav.share({ files: [file], title: 'Styrk treningslogg' });
+        await nav.share({ files: [file], title: shareTitle });
         return 'shared';
       }
     } catch (err) {
@@ -127,4 +162,35 @@ export async function shareOrDownloadCsv(
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return 'downloaded';
+}
+
+/** Deler CSV via native share sheet (iOS/Android) med nedlasting som fallback. */
+export async function shareOrDownloadCsv(
+  sessions: Session[],
+  exercises: Exercise[],
+  date: string = todayIso()
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const csv = buildSessionsCsv(sessions, exercises);
+  return shareOrDownloadFile(
+    csv,
+    csvFilename(date),
+    'text/csv;charset=utf-8',
+    'Styrk treningslogg'
+  );
+}
+
+/** Deler full JSON-sikkerhetskopi via native share sheet (iOS/Android) med nedlasting som fallback. */
+export async function shareOrDownloadFullBackup(
+  exercises: Exercise[],
+  workouts: Workout[],
+  sessions: Session[],
+  date: string = todayIso()
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const json = buildFullBackupJson(exercises, workouts, sessions);
+  return shareOrDownloadFile(
+    json,
+    backupFilename(date),
+    'application/json;charset=utf-8',
+    'Styrk sikkerhetskopi'
+  );
 }

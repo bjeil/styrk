@@ -26,10 +26,13 @@ create table if not exists styrk.workouts (
   id uuid primary key,
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   name text not null,
+  description text,
   items jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
   deleted boolean not null default false
 );
+
+alter table styrk.workouts add column if not exists description text;
 
 create index if not exists workouts_user_id_idx on styrk.workouts(user_id);
 

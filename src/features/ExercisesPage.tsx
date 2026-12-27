@@ -16,6 +16,7 @@ import { chartTheme } from '../lib/theme';
 import {
   BODY_PARTS,
   BODY_PART_LABELS,
+  EXERCISE_TYPE_LABELS,
   STRENGTH_KIND_LABELS,
   type BodyPart,
   type Exercise,
@@ -47,16 +48,34 @@ export function ExercisesPage({
   const [formDraft, setFormDraft] = useState<ExerciseDraft | null>(null);
   const [detailEx, setDetailEx] = useState<Exercise | null>(null);
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | ExerciseType>('all');
+  const [bodyFilter, setBodyFilter] = useState<'all' | BodyPart>('all');
+
+  const hasFilters = search.trim() !== '' || typeFilter !== 'all' || bodyFilter !== 'all';
+
+  const filteredExercises = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return exercises.filter((ex) => {
+      if (typeFilter !== 'all' && ex.type !== typeFilter) return false;
+      if (typeFilter !== 'cardio' && bodyFilter !== 'all' && ex.bodyPart !== bodyFilter) return false;
+      if (q) {
+        const hay = `${ex.name} ${ex.notes ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [exercises, search, typeFilter, bodyFilter]);
 
   const grouped = useMemo(() => {
     const strengthGroups = BODY_PARTS.map((bp) => ({
       key: bp,
       label: BODY_PART_LABELS[bp],
-      items: exercises.filter((e) => e.type === 'strength' && e.bodyPart === bp)
+      items: filteredExercises.filter((e) => e.type === 'strength' && e.bodyPart === bp)
     })).filter((g) => g.items.length > 0);
-    const cardioItems = exercises.filter((e) => e.type === 'cardio');
+    const cardioItems = filteredExercises.filter((e) => e.type === 'cardio');
     return { strengthGroups, cardioItems };
-  }, [exercises]);
+  }, [filteredExercises]);
 
   const detailHistory = useMemo(
     () => (detailEx ? exerciseHistory(sessions, detailEx.id) : []),
@@ -72,6 +91,12 @@ export function ExercisesPage({
   );
 
   const ct = chartTheme();
+
+  function resetFilters() {
+    setSearch('');
+    setTypeFilter('all');
+    setBodyFilter('all');
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -94,7 +119,11 @@ export function ExercisesPage({
       <div className="flex items-center justify-between gap-2 px-1">
         <div>
           <h2 className="text-lg font-bold text-app-text">Øvelser</h2>
-          <p className="text-xs text-app-muted">{exercises.length} øvelser i katalogen</p>
+          <p className="text-xs text-app-muted">
+            {hasFilters
+              ? `${filteredExercises.length} av ${exercises.length} øvelser`
+              : `${exercises.length} øvelser i katalogen`}
+          </p>
         </div>
         <button
           type="button"
@@ -112,6 +141,70 @@ export function ExercisesPage({
           + Ny øvelse
         </button>
       </div>
+
+      {exercises.length > 0 && (
+        <div className="card p-3 space-y-2.5">
+          <input
+            type="search"
+            aria-label="Søk etter øvelse"
+            className="input-field"
+            placeholder="Søk etter øvelse…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {(['all', 'strength', 'cardio'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={typeFilter === t}
+                onClick={() => {
+                  setTypeFilter(t);
+                  if (t === 'cardio') setBodyFilter('all');
+                }}
+                className={`chip ${
+                  typeFilter === t
+                    ? 'border-app-strength bg-app-strength/20 text-app-text'
+                    : 'border-app-border/15 text-app-muted'
+                }`}
+              >
+                {t === 'all' ? 'Alle' : EXERCISE_TYPE_LABELS[t]}
+              </button>
+            ))}
+          </div>
+          {typeFilter !== 'cardio' && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                aria-pressed={bodyFilter === 'all'}
+                onClick={() => setBodyFilter('all')}
+                className={`chip ${
+                  bodyFilter === 'all'
+                    ? 'border-app-border/40 bg-app-surface-2 text-app-text'
+                    : 'border-app-border/15 text-app-muted'
+                }`}
+              >
+                Alle deler
+              </button>
+              {BODY_PARTS.map((bp) => (
+                <button
+                  key={bp}
+                  type="button"
+                  aria-pressed={bodyFilter === bp}
+                  onClick={() => setBodyFilter(bp)}
+                  className={`chip ${
+                    bodyFilter === bp
+                      ? 'border-app-border/40 bg-app-surface-2 text-app-text'
+                      : 'border-app-border/15 text-app-muted'
+                  }`}
+                >
+                  {BODY_PART_LABELS[bp]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {exercises.length === 0 ? (
         <EmptyState
@@ -131,6 +224,16 @@ export function ExercisesPage({
               className="btn-primary"
             >
               Legg til første øvelse
+            </button>
+          }
+        />
+      ) : filteredExercises.length === 0 ? (
+        <EmptyState
+          title="Ingen treff"
+          description="Ingen øvelser matcher søket eller valgte filtre."
+          action={
+            <button type="button" onClick={resetFilters} className="btn-ghost">
+              Nullstill filter
             </button>
           }
         />
