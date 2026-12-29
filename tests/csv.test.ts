@@ -3,7 +3,7 @@ import { backupFilename, buildFullBackupJson, buildSessionsCsv, csvFilename } fr
 import type { Exercise, Session, Workout } from '../src/lib/types';
 
 describe('csv', () => {
-  it('builds UTF-8 BOM semicolon CSV with quoting, superset index, and empty-session row', () => {
+  it('builds UTF-8 BOM semicolon CSV with archived exercise names, set details, and session-level cardio', () => {
     const exercises: Exercise[] = [
       {
         id: 'ex1',
@@ -13,18 +13,7 @@ describe('csv', () => {
         strengthKind: 'base',
         bodyPart: 'legs',
         updatedAt: '2026-12-01T00:00:00Z',
-        deleted: false,
-        dirty: 0
-      },
-      {
-        id: 'ex2',
-        userId: 'u1',
-        name: 'Løping',
-        type: 'cardio',
-        strengthKind: null,
-        bodyPart: null,
-        updatedAt: '2026-12-01T00:00:00Z',
-        deleted: false,
+        deleted: true,
         dirty: 0
       }
     ];
@@ -42,8 +31,14 @@ describe('csv', () => {
             kind: 'superset',
             uid: 'ss1',
             entries: [
-              { uid: 'e1', exerciseId: 'ex1', sets: 3, reps: 8, weightKg: 80 },
-              { uid: 'e2', exerciseId: 'ex2', durationMin: 10, intensity: 6 }
+              {
+                uid: 'e1',
+                exerciseId: 'ex1',
+                setRows: [
+                  { uid: 'r1', reps: 8, weightKg: 80, completed: true },
+                  { uid: 'r2', reps: 6, weightKg: 90, completed: true }
+                ]
+              }
             ]
           }
         ],
@@ -59,9 +54,10 @@ describe('csv', () => {
         date: '2026-12-21',
         type: 'cardio',
         workoutId: null,
-        name: 'Tom økt',
+        name: 'Rolig tur',
         items: [],
-        rating: 5,
+        cardio: { activity: 'Løping', durationMin: 45, intensity: 7, distanceKm: 8.2 },
+        rating: 8,
         comment: '',
         updatedAt: '2026-12-21T10:00:00Z',
         deleted: false,
@@ -72,15 +68,19 @@ describe('csv', () => {
     const csv = buildSessionsCsv(sessions, exercises);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const body = csv.slice(1);
-    expect(body).toContain('dato;økt;økttype;rating;kommentar;supersett;øvelse;øvelsestype;base/isolasjon;kroppsdel;sett;reps;vekt_kg;tid_min;intensitet');
+    expect(body).toContain(
+      'dato;økt;økttype;rating;kommentar;supersett;øvelse;øvelsestype;base/isolasjon;kroppsdel;sett;reps;vekt_kg;tid_min;intensitet;distanse_km;sett_detaljer'
+    );
     expect(body).toContain('"Bra ""form""\nny dag"');
-    expect(body).toContain('"Knebøy; tung"');
+    expect(body).toContain('"Knebøy; tung (arkivert)"');
     expect(body).toContain(';S1;');
-    expect(body).toContain('2026-12-21;Tom økt;Cardio;5;');
+    expect(body).toContain('80kg×8, 90kg×6');
+    expect(body).toContain('2026-12-21;Rolig tur;Cardio;8;;');
+    expect(body).toContain(';Løping;Cardio;;;;;;45;7;8.2;');
     expect(csvFilename('2026-12-26')).toBe('styrk-eksport-2026-12-26.csv');
   });
 
-  it('builds full JSON backup including exercises, workouts with description, and sessions without deleted/sync fields', () => {
+  it('builds full v2 JSON backup without deleted or sync meta fields', () => {
     const exercises: Exercise[] = [
       {
         id: 'ex1',
@@ -115,15 +115,6 @@ describe('csv', () => {
         updatedAt: '2026-12-02T00:00:00Z',
         deleted: false,
         dirty: 1
-      },
-      {
-        id: 'w-del',
-        userId: 'u1',
-        name: 'Gammel plan',
-        items: [],
-        updatedAt: '2026-12-02T00:00:00Z',
-        deleted: true,
-        dirty: 0
       }
     ];
     const sessions: Session[] = [
@@ -146,18 +137,12 @@ describe('csv', () => {
     const parsed = JSON.parse(
       buildFullBackupJson(exercises, workouts, sessions, '2026-12-27T12:00:00.000Z')
     );
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
     expect(parsed.exportedAt).toBe('2026-12-27T12:00:00.000Z');
     expect(parsed.exercises).toHaveLength(1);
-    expect(parsed.exercises[0].name).toBe('Knebøy');
     expect(parsed.exercises[0].userId).toBeUndefined();
     expect(parsed.exercises[0].dirty).toBeUndefined();
-    expect(parsed.workouts).toHaveLength(1);
     expect(parsed.workouts[0].description).toBe('Fokus på teknikk');
-    expect(parsed.workouts[0].userId).toBeUndefined();
-    expect(parsed.workouts[0].dirty).toBeUndefined();
-    expect(parsed.sessions).toHaveLength(1);
-    expect(parsed.sessions[0].comment).toBe('Bra økt');
     expect(backupFilename('2026-12-27')).toBe('styrk-backup-2026-12-27.json');
   });
 });

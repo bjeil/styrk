@@ -15,6 +15,7 @@
   --app-border: 255 255 255;
   --app-hover: 255 255 255;
   --app-strength: 219 192 103;   /* gull #DBC067 */
+  --app-on-strength: 12 24 38;   /* mørk tekst på gull */
   --app-cardio: 56 189 248;      /* sky-400 #38BDF8 */
   --app-danger: 248 113 113;     /* red-400 */
   --app-success: 74 222 128;     /* green-400 */
@@ -34,6 +35,7 @@
   --app-border: 15 23 42;
   --app-hover: 15 23 42;
   --app-strength: 180 132 18;    /* dyp gull for god kontrast på hvit */
+  --app-on-strength: 255 255 255;/* hvit tekst på dyp gull */
   --app-cardio: 2 132 199;       /* sky-600 */
   --app-danger: 220 38 38;       /* red-600 */
   --app-success: 22 163 74;      /* green-600 */
@@ -62,6 +64,27 @@
     color: #0f172a;
     background: #fff;
   }
+  /* Native <dialog> modal scroll containment (uten body overflow: hidden) */
+  dialog:modal {
+    overscroll-behavior: contain;
+    max-width: 100vw;
+    max-height: 100dvh;
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: auto auto 0;
+  }
+  @media (min-width: 640px) {
+    dialog:modal {
+      margin: auto;
+    }
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
   /* Skjul piler på number input for renere mobil-UI */
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button {
@@ -78,11 +101,8 @@
     @apply rounded-2xl bg-app-surface/95 border border-app-border/15 shadow-sm;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-app-strength px-4 py-2.5 text-sm font-semibold text-brand-blue-deep
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-app-strength px-4 py-2.5 text-sm font-semibold text-app-on-strength
       transition active:scale-[0.98] hover:brightness-110 disabled:opacity-50 disabled:pointer-events-none;
-  }
-  html.light .btn-primary {
-    @apply text-white;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-app-border/20 px-3.5 py-2 text-sm font-medium text-app-text

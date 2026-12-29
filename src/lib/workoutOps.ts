@@ -1,5 +1,15 @@
 import { makeId } from './ids';
-import type { Exercise, ExerciseType, LoggedExercise, LogItem, PlanExercise, PlanItem, Workout } from './types';
+import { buildInitialSetRows, getEffectiveSets } from './sets';
+import type {
+  Exercise,
+  ExerciseType,
+  LoggedExercise,
+  LoggedSet,
+  LogItem,
+  PlanExercise,
+  PlanItem,
+  Workout
+} from './types';
 
 export type GenericEntry = { uid: string; exerciseId: string };
 export type GenericItem<E extends GenericEntry> =
@@ -202,10 +212,15 @@ export function createPlanExercise(exerciseId: string): PlanExercise {
   return { uid: makeId(), exerciseId, sets: null, reps: null };
 }
 
-export function createLoggedExercise(exerciseId: string): LoggedExercise {
+export function createLoggedExercise(
+  exerciseId: string,
+  lastEntry?: { setRows?: LoggedSet[]; sets?: number | null; reps?: number | null; weightKg?: number | null } | null
+): LoggedExercise {
+  const setRows = buildInitialSetRows(null, null, lastEntry);
   return {
     uid: makeId(),
     exerciseId,
+    setRows,
     sets: null,
     reps: null,
     weightKg: null,
@@ -215,22 +230,69 @@ export function createLoggedExercise(exerciseId: string): LoggedExercise {
 }
 
 /** Konverterer en planlagt økt til redigerbare loggelementer (nye uid-er så planen aldri endres). */
-export function planToLogItems(workout: Workout): LogItem[] {
-  const convert = (p: PlanExercise): LoggedExercise => ({
-    uid: makeId(),
-    exerciseId: p.exerciseId,
-    sets: p.sets ?? null,
-    reps: p.reps ?? null,
-    weightKg: null,
-    durationMin: null,
-    intensity: null
-  });
+export function planToLogItems(
+  workout: Workout,
+  lastPerfMap?: Map<string, { setRows?: LoggedSet[]; sets?: number | null; reps?: number | null; weightKg?: number | null }>
+): LogItem[] {
+  const convert = (p: PlanExercise): LoggedExercise => {
+    const prev = lastPerfMap?.get(p.exerciseId) ?? null;
+    const setRows = buildInitialSetRows(p.sets, p.reps, prev);
+    return {
+      uid: makeId(),
+      exerciseId: p.exerciseId,
+      setRows,
+      sets: p.sets ?? null,
+      reps: p.reps ?? null,
+      weightKg: null,
+      durationMin: null,
+      intensity: null
+    };
+  };
   return workout.items.map((item: PlanItem): LogItem => {
     if (item.kind === 'exercise') {
       return { kind: 'exercise', uid: makeId(), entry: convert(item.entry) };
     }
     return { kind: 'superset', uid: makeId(), entries: item.entries.map(convert) };
   });
+}
+
+/** Konverterer loggede elementer tilbake til en øktplan (for «Oppdater øktplan?»). */
+export function logItemsToPlanItems(items: LogItem[]): PlanItem[] {
+  const convert = (e: LoggedExercise): PlanExercise => {
+    const effective = getEffectiveSets(e);
+    const working = effective.filter((s) => s.kind !== 'warmup');
+    const source = working.length > 0 ? working : effective;
+    const reps = source[0]?.reps ?? e.reps ?? null;
+    const sets =
+      source.length > 0
+        ? source.length
+        : Array.isArray(e.setRows) && e.setRows.length > 0
+          ? e.setRows.length
+          : (e.sets ?? null);
+    return {
+      uid: makeId(),
+      exerciseId: e.exerciseId,
+      sets,
+      reps
+    };
+  };
+  return items.map((item): PlanItem => {
+    if (item.kind === 'exercise') {
+      return { kind: 'exercise', uid: makeId(), entry: convert(item.entry) };
+    }
+    return { kind: 'superset', uid: makeId(), entries: item.entries.map(convert) };
+  });
+}
+
+/** Lager en stabil struktur-signatur for å oppdage om en økts øvelser/rekkefølge er endret vs. plan. */
+export function itemsStructureSignature(items: GenericItem<GenericEntry>[]): string {
+  return items
+    .map((item) =>
+      item.kind === 'exercise'
+        ? item.entry.exerciseId
+        : `[${item.entries.map((e) => e.exerciseId).join('+')}]`
+    )
+    .join('|');
 }
 
 /** Utleder standard økttype: cardio kun dersom alle øvelser er cardio, ellers styrke. */

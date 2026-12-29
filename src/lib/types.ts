@@ -1,6 +1,7 @@
 export type ExerciseType = 'strength' | 'cardio';
 export type StrengthKind = 'base' | 'isolation';
 export type BodyPart = 'legs' | 'core' | 'chest' | 'back' | 'shoulders' | 'arms';
+export type SetKind = 'normal' | 'warmup' | 'dropset';
 
 export const BODY_PARTS: readonly BodyPart[] = [
   'legs',
@@ -63,19 +64,53 @@ export interface Workout extends SyncFields {
   items: PlanItem[];
 }
 
+export interface LoggedSet {
+  uid: string;
+  reps: number | null;
+  weightKg: number | null;
+  completed: boolean;
+  kind?: SetKind;
+}
+
 export interface LoggedExercise {
   uid: string;
   exerciseId: string;
+  /** Per-sett logging. Har prioritet over legacy skalarfelter når satt. */
+  setRows?: LoggedSet[];
+  /** Legacy / speilede sammendragsfelter for bakoverkompatibilitet. */
   sets?: number | null;
   reps?: number | null;
   weightKg?: number | null;
+  /** Legacy cardio-felter (eldre økter lagret før cardio ble økt-nivå). */
   durationMin?: number | null;
   intensity?: number | null;
+}
+
+export interface CardioDetails {
+  activity: string;
+  durationMin: number | null;
+  intensity: number | null; // 1–10
+  distanceKm?: number | null;
 }
 
 export type LogItem =
   | { kind: 'exercise'; uid: string; entry: LoggedExercise }
   | { kind: 'superset'; uid: string; entries: LoggedExercise[] };
+
+/**
+ * Serialiseringsnivå-element brukt i Supabase `sessions.items` JSONB slik at
+ * cardio-detaljer synkes uten behov for ny SQL-kolonne.
+ */
+export interface SerializedCardioItem {
+  kind: 'cardio';
+  uid: string;
+  activity: string;
+  durationMin: number | null;
+  intensity: number | null;
+  distanceKm?: number | null;
+}
+
+export type SerializedSessionItem = LogItem | SerializedCardioItem;
 
 export interface Session extends SyncFields {
   date: string; // YYYY-MM-DD (local)
@@ -83,12 +118,15 @@ export interface Session extends SyncFields {
   workoutId: string | null;
   name: string;
   items: LogItem[];
+  cardio?: CardioDetails | null;
   rating: number | null; // 1–10
   comment: string;
 }
 
 /** Normaliserer øvelse: cardio skal alltid ha strengthKind og bodyPart satt til null. */
-export function normalizeExercise<T extends { type: ExerciseType; strengthKind: StrengthKind | null; bodyPart: BodyPart | null }>(ex: T): T {
+export function normalizeExercise<
+  T extends { type: ExerciseType; strengthKind: StrengthKind | null; bodyPart: BodyPart | null }
+>(ex: T): T {
   if (ex.type === 'cardio') {
     return { ...ex, strengthKind: null, bodyPart: null };
   }

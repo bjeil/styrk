@@ -25,6 +25,7 @@ export default {
           border: withAlpha('--app-border'),
           hover: withAlpha('--app-hover'),
           strength: withAlpha('--app-strength'),
+          'on-strength': withAlpha('--app-on-strength'),
           cardio: withAlpha('--app-cardio'),
           danger: withAlpha('--app-danger'),
           success: withAlpha('--app-success')

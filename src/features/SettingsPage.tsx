@@ -1,5 +1,11 @@
-import { useState } from 'react';
-import { shareOrDownloadCsv, shareOrDownloadFullBackup } from '../lib/csv';
+import { useRef, useState } from 'react';
+import { BuildVersion } from '../components/BuildVersion';
+import {
+  parseFullBackupJson,
+  shareOrDownloadCsv,
+  shareOrDownloadFullBackup,
+  type FullBackupPayload
+} from '../lib/csv';
 import type { SyncState } from '../lib/sync';
 import type { ThemeMode } from '../lib/theme';
 import type { Exercise, Session, Workout } from '../lib/types';
@@ -12,9 +18,11 @@ export function SettingsPage({
   syncState,
   onSyncNow,
   onLogout,
+  onImportBackup,
   sessions,
   workouts,
-  exercises
+  exercises,
+  allExercises
 }: {
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -23,20 +31,23 @@ export function SettingsPage({
   syncState: SyncState;
   onSyncNow: () => Promise<void>;
   onLogout: () => Promise<void>;
+  onImportBackup: (payload: FullBackupPayload) => Promise<{ exercises: number; workouts: number; sessions: number }>;
   sessions: Session[];
   workouts: Workout[];
   exercises: Exercise[];
+  allExercises: Exercise[];
 }) {
-  const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
+  const [exportMsg, setExportMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [exporting, setExporting] = useState<'csv' | 'json' | 'import' | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function handleExportCsv() {
     setExporting('csv');
     setExportMsg(null);
     try {
-      const outcome = await shareOrDownloadCsv(sessions, exercises);
-      if (outcome === 'shared') setExportMsg('CSV-fil delt.');
-      else if (outcome === 'downloaded') setExportMsg('CSV-fil lastet ned.');
+      const outcome = await shareOrDownloadCsv(sessions, allExercises);
+      if (outcome === 'shared') setExportMsg({ text: 'CSV-fil delt.' });
+      else if (outcome === 'downloaded') setExportMsg({ text: 'CSV-fil lastet ned.' });
     } finally {
       setExporting(null);
     }
@@ -47,8 +58,36 @@ export function SettingsPage({
     setExportMsg(null);
     try {
       const outcome = await shareOrDownloadFullBackup(exercises, workouts, sessions);
-      if (outcome === 'shared') setExportMsg('Sikkerhetskopi (JSON) delt.');
-      else if (outcome === 'downloaded') setExportMsg('Sikkerhetskopi (JSON) lastet ned.');
+      if (outcome === 'shared') setExportMsg({ text: 'Sikkerhetskopi (JSON) delt.' });
+      else if (outcome === 'downloaded') setExportMsg({ text: 'Sikkerhetskopi (JSON) lastet ned.' });
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setExporting('import');
+    setExportMsg(null);
+    try {
+      const raw = await file.text();
+      const payload = parseFullBackupJson(raw);
+      const ok = window.confirm(
+        `Importere sikkerhetskopi?\n\n• ${payload.exercises.length} øvelser\n• ${payload.workouts.length} øktplaner\n• ${payload.sessions.length} økter\n\nEksisterende poster med samme ID oppdateres; nye legges til.`
+      );
+      if (!ok) return;
+      const counts = await onImportBackup(payload);
+      setExportMsg({
+        text: `Importert ${counts.exercises} øvelser, ${counts.workouts} øktplaner og ${counts.sessions} økter.`
+      });
+    } catch (err) {
+      setExportMsg({
+        text: err instanceof Error ? err.message : 'Kunne ikke importere sikkerhetskopien.',
+        isError: true
+      });
     } finally {
       setExporting(null);
     }
@@ -140,14 +179,13 @@ export function SettingsPage({
         )}
       </section>
 
-      {/* Eksport */}
+      {/* Eksport & import */}
       <section className="card p-4 space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-app-text">Eksport av data</h3>
+          <h3 className="text-sm font-semibold text-app-text">Eksport og sikkerhetskopi</h3>
           <p className="text-xs text-app-muted mt-0.5">
-            Eksporter loggede økter som CSV for Excel/Numbers, eller last ned en full
-            sikkerhetskopi (JSON) med øvelseskatalog, øktplaner og økter. På iOS og Android åpnes
-            delingsmenyen automatisk.
+            Eksporter loggede økter som CSV (med arkiverte navn og sett-detaljer), eller ta/gjenopprett
+            full sikkerhetskopi i JSON.
           </p>
         </div>
         <div className="space-y-2">
@@ -167,10 +205,29 @@ export function SettingsPage({
           >
             {exporting === 'json' ? 'Eksporterer…' : 'Full sikkerhetskopi (JSON)'}
           </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => void handleFileSelected(e)}
+            className="sr-only"
+            aria-label="Velg JSON-sikkerhetskopi"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={exporting !== null}
+            className="btn-ghost w-full"
+          >
+            {exporting === 'import' ? 'Importerer…' : 'Importer sikkerhetskopi (JSON)'}
+          </button>
         </div>
         {exportMsg && (
-          <p role="status" className="text-xs text-app-success font-medium">
-            {exportMsg}
+          <p
+            role={exportMsg.isError ? 'alert' : 'status'}
+            className={`text-xs font-medium ${exportMsg.isError ? 'text-app-danger' : 'text-app-success'}`}
+          >
+            {exportMsg.text}
           </p>
         )}
       </section>
@@ -179,9 +236,7 @@ export function SettingsPage({
       <section className="card p-4 space-y-1 text-xs text-app-muted">
         <h3 className="text-sm font-semibold text-app-text">Om Styrk</h3>
         <p>Installérbar PWA for øktplaner og gjennomføringslogg (styrke og cardio).</p>
-        <p className="tabular-nums pt-1">
-          Bygget: {new Date(__BUILD_TIME__).toLocaleString('nb-NO')}
-        </p>
+        <BuildVersion className="pt-1" />
       </section>
     </div>
   );

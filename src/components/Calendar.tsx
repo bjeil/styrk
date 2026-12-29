@@ -92,25 +92,23 @@ export function Calendar({
                 'relative flex flex-col items-center justify-center rounded-xl py-1.5 text-xs tabular-nums transition',
                 inMonth ? 'text-app-text' : 'text-app-muted/40',
                 isSelected
-                  ? 'bg-app-strength text-brand-blue-deep font-bold shadow-sm'
+                  ? 'bg-app-strength text-app-on-strength font-bold shadow-sm'
                   : isToday
                     ? 'ring-1 ring-app-strength/70 font-semibold bg-app-surface-2/40'
                     : 'hover:bg-app-hover/10'
               ].join(' ')}
             >
-              <span className={isSelected ? 'text-brand-blue-deep light:text-white' : ''}>
-                {format(d, 'd')}
-              </span>
+              <span>{format(d, 'd')}</span>
               <span className="flex items-center gap-0.5 h-1.5 mt-0.5">
                 {m?.strength && (
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-brand-blue-deep' : 'bg-app-strength'}`}
+                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-app-on-strength' : 'bg-app-strength'}`}
                     title="Styrke"
                   />
                 )}
                 {m?.cardio && (
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-sky-900' : 'bg-app-cardio'}`}
+                    className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-sky-200' : 'bg-app-cardio'}`}
                     title="Cardio"
                   />
                 )}

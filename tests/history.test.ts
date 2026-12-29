@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { exerciseHistory, formatLastPerformance, lastPerformance } from '../src/lib/history';
+import {
+  buildLastPerformanceMap,
+  exerciseHistory,
+  formatLastPerformance,
+  lastPerformance
+} from '../src/lib/history';
 import type { Session } from '../src/lib/types';
 
 const makeSession = (
@@ -43,16 +48,22 @@ describe('history', () => {
     expect(hist.map((h) => h.sessionId)).toEqual(['s2', 's1']);
   });
 
-  it('finds last performance on or before target date', () => {
+  it('finds last performance on or before target date and builds O(1) map', () => {
     const sessions = [
       makeSession('s1', '2026-12-01', 'squat', { sets: 3, reps: 8, weightKg: 60 }),
       makeSession('s2', '2026-12-10', 'squat', { sets: 3, reps: 8, weightKg: 65 }),
-      makeSession('s3', '2026-12-20', 'squat', { sets: 3, reps: 8, weightKg: 70 })
+      makeSession('s3', '2026-12-20', 'squat', { sets: 3, reps: 8, weightKg: 70 }),
+      makeSession('c1', '2026-12-11', 'bench', { sets: 4, reps: 6, weightKg: 80 })
     ];
 
     const prev = lastPerformance(sessions, 'squat', '2026-12-12');
     expect(prev?.weightKg).toBe(65);
     expect(formatLastPerformance(prev, false)).toBe('Sist: 3 × 8 @ 65 kg (10.12.26)');
+
+    const map = buildLastPerformanceMap(sessions, '2026-12-12');
+    expect(map.get('squat')?.weightKg).toBe(65);
+    expect(map.get('bench')?.weightKg).toBe(80);
+    expect(map.get('missing')).toBeUndefined();
 
     expect(lastPerformance(sessions, 'squat', '2026-11-30')).toBeNull();
     expect(formatLastPerformance(null, false)).toBe('Ingen tidligere logg');

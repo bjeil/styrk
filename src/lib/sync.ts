@@ -26,68 +26,119 @@ export interface SyncState {
 type Listener = (state: SyncState) => void;
 
 const LAST_SYNC_KEY = 'sync:lastSyncAt';
+const CURSOR_KEY = 'sync:cursor';
+const PULL_PAGE_SIZE = 500;
+const PUSH_BATCH_SIZE = 200;
+
+export interface SyncQueryResult {
+  data: any[] | null;
+  error: { message: string } | null;
+}
+
+/**
+ * Kjedbart query-interface som matcher `@supabase/supabase-js` v2 og lar
+ * enhetstester mocke både enkel `eq` og paginert/inkrementell pull rent.
+ */
+export interface SyncSelectQuery extends PromiseLike<SyncQueryResult> {
+  eq: (col: string, val: string) => SyncSelectQuery;
+  gte?: (col: string, val: string) => SyncSelectQuery;
+  order?: (col: string, options?: { ascending?: boolean }) => SyncSelectQuery;
+  range?: (from: number, to: number) => SyncSelectQuery;
+}
 
 /** Minimal interface for Supabase client so unit tests can mock it cleanly. */
 export interface SyncClient {
   from: (table: string) => {
     upsert: (rows: any[], options?: { onConflict?: string }) => Promise<{ error: { message: string } | null }>;
-    select: (columns: string) => {
-      eq: (col: string, val: string) => Promise<{ data: any[] | null; error: { message: string } | null }>;
-    };
+    select: (columns: string) => SyncSelectQuery;
   };
+}
+
+async function pullTableRows<R extends { updated_at: string }>(
+  tableName: string,
+  userId: string,
+  client: SyncClient,
+  cursor: string | null
+): Promise<R[]> {
+  const probe = client.from(tableName).select('*').eq('user_id', userId);
+  const supportsPagination = typeof probe.range === 'function' && typeof probe.order === 'function';
+
+  if (!supportsPagination) {
+    const query = cursor && typeof probe.gte === 'function' ? probe.gte('updated_at', cursor) : probe;
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(`${tableName} pull: ${error.message}`);
+    }
+    return (data ?? []) as R[];
+  }
+
+  const collected: R[] = [];
+  let offset = 0;
+
+  while (true) {
+    let q = client.from(tableName).select('*').eq('user_id', userId);
+    if (cursor && typeof q.gte === 'function') {
+      q = q.gte('updated_at', cursor);
+    }
+    if (typeof q.order === 'function') {
+      q = q.order('updated_at', { ascending: true });
+    }
+    if (typeof q.range === 'function') {
+      q = q.range(offset, offset + PULL_PAGE_SIZE - 1);
+    }
+    const { data, error } = await q;
+    if (error) {
+      throw new Error(`${tableName} pull: ${error.message}`);
+    }
+    const page = (data ?? []) as R[];
+    collected.push(...page);
+    if (page.length < PULL_PAGE_SIZE) break;
+    offset += PULL_PAGE_SIZE;
+  }
+
+  return collected;
 }
 
 /**
  * Last-write-wins merge for én tabell:
- * - Skyrad vinner hvis lokal rad mangler, ikke er dirty, eller cloud.updatedAt > local.updatedAt.
- * - Ellers beholdes lokal rad (som fortsatt er dirty til neste push).
+ * 1. PULL FØRST (inkrementelt og paginert): Skyrad vinner hvis lokal rad mangler,
+ *    ikke er dirty, eller `cloud.updatedAt > local.updatedAt`.
+ *    Dermed vil eldre offline-endringer aldri overskrive nyere skydata.
+ * 2. PUSH ETTERPÅ: Kun rader som fortsatt er `dirty === 1` etter LWW-merge sendes opp.
  */
-export async function syncTable<T extends SyncFields, R>(
+export async function syncTable<T extends SyncFields, R extends { updated_at: string }>(
   table: Table<T, string>,
   tableName: string,
   userId: string,
   client: SyncClient,
   toRow: (item: T) => R,
-  fromRow: (row: R) => T
+  fromRow: (row: R) => T,
+  database: StyrkDB = table.db as StyrkDB
 ): Promise<{ pushed: number; pulled: number }> {
-  const dirtyRows = await table.where('[userId+dirty]').equals([userId, 1]).toArray();
-  let pushed = 0;
+  const cursorKey = `${CURSOR_KEY}:${userId}:${tableName}`;
+  const existingCursor = (await kvGet<string>(cursorKey, database)) ?? null;
 
-  if (dirtyRows.length > 0) {
-    const { error } = await client.from(tableName).upsert(dirtyRows.map(toRow), { onConflict: 'id' });
-    if (error) {
-      throw new Error(`${tableName} push: ${error.message}`);
-    }
-    // Merk lokale rader som synket kun dersom updatedAt ikke har endret seg mens push pågikk
-    await table.db.transaction('rw', table, async () => {
-      for (const row of dirtyRows) {
-        const current = await table.get(row.id);
-        if (current && current.updatedAt === row.updatedAt) {
-          await table.put({ ...current, dirty: 0 });
-        }
-      }
-    });
-    pushed = dirtyRows.length;
-  }
-
-  const { data, error: pullError } = await client.from(tableName).select('*').eq('user_id', userId);
-  if (pullError) {
-    throw new Error(`${tableName} pull: ${pullError.message}`);
-  }
-
-  const cloudRows = (data ?? []) as R[];
+  const cloudRows = await pullTableRows<R>(tableName, userId, client, existingCursor);
   let pulled = 0;
+  let maxCursor = existingCursor;
 
   if (cloudRows.length > 0) {
     await table.db.transaction('rw', table, async () => {
       for (const raw of cloudRows) {
+        if (raw.updated_at && (!maxCursor || Date.parse(raw.updated_at) > Date.parse(maxCursor))) {
+          maxCursor = raw.updated_at;
+        }
         const incoming = fromRow(raw);
         const local = await table.get(incoming.id);
         const incomingTs = Date.parse(incoming.updatedAt);
         const localTs = local ? Date.parse(local.updatedAt) : -Infinity;
         if (!local || local.dirty === 0 || incomingTs > localTs) {
-          // Ikke overskriv hvis identisk og allerede synket
-          if (local && local.dirty === 0 && incoming.updatedAt === local.updatedAt && incoming.deleted === local.deleted) {
+          if (
+            local &&
+            local.dirty === 0 &&
+            incoming.updatedAt === local.updatedAt &&
+            incoming.deleted === local.deleted
+          ) {
             continue;
           }
           await table.put({ ...incoming, dirty: 0 });
@@ -95,6 +146,35 @@ export async function syncTable<T extends SyncFields, R>(
         }
       }
     });
+  }
+
+  const dirtyRows = await table.where('[userId+dirty]').equals([userId, 1]).toArray();
+  let pushed = 0;
+
+  for (let i = 0; i < dirtyRows.length; i += PUSH_BATCH_SIZE) {
+    const batch = dirtyRows.slice(i, i + PUSH_BATCH_SIZE);
+    const { error } = await client
+      .from(tableName)
+      .upsert(batch.map(toRow), { onConflict: 'id' });
+    if (error) {
+      throw new Error(`${tableName} push: ${error.message}`);
+    }
+    await table.db.transaction('rw', table, async () => {
+      for (const row of batch) {
+        if (row.updatedAt && (!maxCursor || Date.parse(row.updatedAt) > Date.parse(maxCursor))) {
+          maxCursor = row.updatedAt;
+        }
+        const current = await table.get(row.id);
+        if (current && current.updatedAt === row.updatedAt) {
+          await table.put({ ...current, dirty: 0 });
+        }
+      }
+    });
+    pushed += batch.length;
+  }
+
+  if (maxCursor && maxCursor !== existingCursor) {
+    await kvSet(cursorKey, maxCursor, database);
   }
 
   return { pushed, pulled };
@@ -242,7 +322,8 @@ export class SyncManager {
             userId,
             this.client!,
             exerciseToRow,
-            (r: ExerciseRow) => rowToExercise(r)
+            (r: ExerciseRow) => rowToExercise(r),
+            this.database
           );
           const woRes = await syncTable(
             this.database.workouts,
@@ -250,7 +331,8 @@ export class SyncManager {
             userId,
             this.client!,
             workoutToRow,
-            (r: WorkoutRow) => rowToWorkout(r)
+            (r: WorkoutRow) => rowToWorkout(r),
+            this.database
           );
           const seRes = await syncTable(
             this.database.sessions,
@@ -258,7 +340,8 @@ export class SyncManager {
             userId,
             this.client!,
             sessionToRow,
-            (r: SessionRow) => rowToSession(r)
+            (r: SessionRow) => rowToSession(r),
+            this.database
           );
 
           const now = new Date().toISOString();

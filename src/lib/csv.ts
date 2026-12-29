@@ -1,4 +1,6 @@
+import { getSessionCardio } from './cardio';
 import { todayIso } from './dates';
+import { summarizeEntrySets } from './sets';
 import {
   BODY_PART_LABELS,
   EXERCISE_TYPE_LABELS,
@@ -32,12 +34,14 @@ const HEADER = [
   'reps',
   'vekt_kg',
   'tid_min',
-  'intensitet'
+  'intensitet',
+  'distanse_km',
+  'sett_detaljer'
 ];
 
 /**
  * Genererer semikolon-separert CSV med UTF-8 BOM (Excel-vennlig i Norge).
- * Én rad per logget øvelse; økter uten øvelser får én tom rad.
+ * Bevarer navn på arkiverte (soft-deleted) øvelser når `exercises` inneholder dem.
  */
 export function buildSessionsCsv(sessions: Session[], exercises: Exercise[]): string {
   const exMap = new Map(exercises.map((e) => [e.id, e]));
@@ -56,8 +60,29 @@ export function buildSessionsCsv(sessions: Session[], exercises: Exercise[]): st
       s.comment
     ];
 
+    if (s.type === 'cardio' && s.items.length === 0) {
+      const cardio = getSessionCardio(s, exMap);
+      const row = [
+        ...baseCols,
+        '',
+        cardio?.activity ?? s.name,
+        EXERCISE_TYPE_LABELS.cardio,
+        '',
+        '',
+        '',
+        '',
+        '',
+        cardio?.durationMin ?? '',
+        cardio?.intensity ?? '',
+        cardio?.distanceKm ?? '',
+        ''
+      ];
+      lines.push(row.map(escapeCsvCell).join(';'));
+      continue;
+    }
+
     if (s.items.length === 0) {
-      const row = [...baseCols, '', '', '', '', '', '', '', '', '', ''];
+      const row = [...baseCols, '', '', '', '', '', '', '', '', '', '', '', ''];
       lines.push(row.map(escapeCsvCell).join(';'));
       continue;
     }
@@ -68,18 +93,27 @@ export function buildSessionsCsv(sessions: Session[], exercises: Exercise[]): st
       const entries = item.kind === 'superset' ? item.entries : [item.entry];
       for (const entry of entries) {
         const ex = exMap.get(entry.exerciseId);
+        const exName = ex
+          ? ex.deleted
+            ? `${ex.name} (arkivert)`
+            : ex.name
+          : '(slettet øvelse)';
+        const summary = summarizeEntrySets(entry);
+        const refSet = summary.bestSet;
         const row = [
           ...baseCols,
           ssLabel,
-          ex?.name ?? '(slettet øvelse)',
+          exName,
           ex ? EXERCISE_TYPE_LABELS[ex.type] : '',
           ex?.strengthKind ? STRENGTH_KIND_LABELS[ex.strengthKind] : '',
           ex?.bodyPart ? BODY_PART_LABELS[ex.bodyPart] : '',
-          entry.sets ?? '',
-          entry.reps ?? '',
-          entry.weightKg ?? '',
+          summary.effectiveCount > 0 ? summary.effectiveCount : (entry.sets ?? ''),
+          refSet?.reps ?? entry.reps ?? '',
+          summary.maxWeightKg ?? refSet?.weightKg ?? entry.weightKg ?? '',
           entry.durationMin ?? '',
-          entry.intensity ?? ''
+          entry.intensity ?? '',
+          '',
+          summary.setsDetailText
         ];
         lines.push(row.map(escapeCsvCell).join(';'));
       }
@@ -98,7 +132,7 @@ export function backupFilename(date: string = todayIso()): string {
 }
 
 export interface FullBackupPayload {
-  version: 1;
+  version: 1 | 2;
   exportedAt: string;
   exercises: Omit<Exercise, 'userId' | 'dirty'>[];
   workouts: Omit<Workout, 'userId' | 'dirty'>[];
@@ -120,13 +154,55 @@ export function buildFullBackupJson(
   exportedAt: string = new Date().toISOString()
 ): string {
   const payload: FullBackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt,
     exercises: exercises.filter((e) => !e.deleted).map(stripSyncMeta),
     workouts: workouts.filter((w) => !w.deleted).map(stripSyncMeta),
     sessions: sessions.filter((s) => !s.deleted).map(stripSyncMeta)
   };
   return JSON.stringify(payload, null, 2);
+}
+
+/** Validerer og parser en eksportert JSON-sikkerhetskopi (versjon 1 eller 2). */
+export function parseFullBackupJson(raw: string): FullBackupPayload {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Ugyldig JSON-fil.');
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Sikkerhetskopien mangler gyldig innhold.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.version !== 1 && obj.version !== 2) {
+    throw new Error('Ukjent formatversjon i sikkerhetskopien.');
+  }
+  if (!Array.isArray(obj.exercises) || !Array.isArray(obj.workouts) || !Array.isArray(obj.sessions)) {
+    throw new Error('Sikkerhetskopien mangler tabellene exercises, workouts eller sessions.');
+  }
+  for (const ex of obj.exercises) {
+    if (!ex || typeof ex !== 'object' || typeof (ex as any).id !== 'string' || typeof (ex as any).name !== 'string') {
+      throw new Error('En øvelse i sikkerhetskopien har ugyldig format.');
+    }
+  }
+  for (const w of obj.workouts) {
+    if (!w || typeof w !== 'object' || typeof (w as any).id !== 'string' || typeof (w as any).name !== 'string') {
+      throw new Error('En øktplan i sikkerhetskopien har ugyldig format.');
+    }
+  }
+  for (const s of obj.sessions) {
+    if (!s || typeof s !== 'object' || typeof (s as any).id !== 'string' || typeof (s as any).date !== 'string') {
+      throw new Error('En økt i sikkerhetskopien har ugyldig format.');
+    }
+  }
+  return {
+    version: obj.version,
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+    exercises: obj.exercises as FullBackupPayload['exercises'],
+    workouts: obj.workouts as FullBackupPayload['workouts'],
+    sessions: obj.sessions as FullBackupPayload['sessions']
+  };
 }
 
 async function shareOrDownloadFile(

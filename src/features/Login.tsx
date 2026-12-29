@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BuildVersion } from '../components/BuildVersion';
 import { StyrkLogo } from '../components/StyrkLogo';
 import { login } from '../lib/auth';
 
@@ -77,6 +78,8 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
             {loading ? 'Logger inn…' : 'Logg inn'}
           </button>
         </form>
+
+        <BuildVersion className="text-center" />
       </div>
     </div>
   );

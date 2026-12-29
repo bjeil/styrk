@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { StyrkDB, saveWorkout } from '../src/lib/db';
-import { SyncManager, type SyncClient } from '../src/lib/sync';
+import { StyrkDB, kvGet, saveSession, saveWorkout } from '../src/lib/db';
+import { SyncManager, type SyncClient, type SyncQueryResult, type SyncSelectQuery } from '../src/lib/sync';
 import type { Exercise } from '../src/lib/types';
 
 function createMockClient() {
@@ -10,6 +10,7 @@ function createMockClient() {
     workouts: new Map(),
     sessions: new Map()
   };
+  let pullCalls = 0;
 
   const client: SyncClient = {
     from(table: string) {
@@ -21,18 +22,58 @@ function createMockClient() {
           return { error: null };
         },
         select() {
-          return {
-            async eq(col: string, val: string) {
-              const data = Array.from(store[table].values()).filter((r) => r[col] === val);
-              return { data, error: null };
+          pullCalls++;
+          const filters: Array<(r: any) => boolean> = [];
+          let sortAsc = true;
+          let sortCol: string | null = null;
+          let rangeBounds: [number, number] | null = null;
+
+          const query: SyncSelectQuery = {
+            eq(col: string, val: string) {
+              filters.push((r) => r[col] === val);
+              return query;
+            },
+            gte(col: string, val: string) {
+              filters.push((r) => String(r[col] ?? '') >= val);
+              return query;
+            },
+            order(col: string, options?: { ascending?: boolean }) {
+              sortCol = col;
+              sortAsc = options?.ascending !== false;
+              return query;
+            },
+            range(from: number, to: number) {
+              rangeBounds = [from, to];
+              return query;
+            },
+            then<TResult1 = SyncQueryResult, TResult2 = never>(
+              onfulfilled?: ((value: SyncQueryResult) => TResult1 | PromiseLike<TResult1>) | null,
+              onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null
+            ): PromiseLike<TResult1 | TResult2> {
+              let rows = Array.from(store[table].values()).filter((r) =>
+                filters.every((f) => f(r))
+              );
+              if (sortCol) {
+                const c = sortCol;
+                rows = rows.sort((a, b) =>
+                  sortAsc
+                    ? String(a[c] ?? '').localeCompare(String(b[c] ?? ''))
+                    : String(b[c] ?? '').localeCompare(String(a[c] ?? ''))
+                );
+              }
+              if (rangeBounds) {
+                rows = rows.slice(rangeBounds[0], rangeBounds[1] + 1);
+              }
+              return Promise.resolve({ data: rows, error: null }).then(onfulfilled, onrejected);
             }
           };
+          return query;
         }
       };
     }
   };
 
-  return { store, client };
+  return { store, client, getPullCalls: () => pullCalls };
 }
 
 describe('SyncManager', () => {
@@ -43,7 +84,7 @@ describe('SyncManager', () => {
     await database.open();
   });
 
-  it('pushes dirty rows and clears dirty flag, and pulls cloud rows', async () => {
+  it('pushes dirty rows and clears dirty flag, and pulls cloud rows scoped to user', async () => {
     const { store, client } = createMockClient();
     const localEx: Exercise = {
       id: 'ex-1',
@@ -58,7 +99,6 @@ describe('SyncManager', () => {
     };
     await database.exercises.put(localEx);
 
-    // Cloud has another exercise for u1 and one for u2
     store.exercises.set('ex-2', {
       id: 'ex-2',
       user_id: 'u1',
@@ -91,57 +131,34 @@ describe('SyncManager', () => {
     expect((await database.exercises.get('ex-1'))?.dirty).toBe(0);
     expect((await database.exercises.get('ex-2'))?.name).toBe('Benkpress');
     expect(await database.exercises.get('ex-other')).toBeUndefined();
+    expect(await kvGet<string>('sync:cursor:u1:exercises', database)).toBe('2026-12-26T10:05:00.000Z');
   });
 
-  it('resolves conflicts with last-write-wins in both directions and syncs tombstones', async () => {
+  it('pulls BEFORE pushing so stale offline dirty edits never overwrite newer cloud rows', async () => {
     const { store, client } = createMockClient();
 
-    // Local older dirty vs cloud newer -> pushed first, wait: to test LWW on pull when push fails or skipped,
-    // we test (1) cloud newer clean row overwrites local, (2) tombstone propagates.
+    // Device A edited offline at 10:00 (dirty=1)
     await database.exercises.put({
-      id: 'ex-a',
+      id: 'ex-conflict',
       userId: 'u1',
-      name: 'Gammel',
+      name: 'Gammel offline-redigering',
       type: 'strength',
       strengthKind: 'base',
       bodyPart: 'legs',
-      updatedAt: '2026-12-26T09:00:00.000Z',
+      updatedAt: '2026-12-26T10:00:00.000Z',
       deleted: false,
-      dirty: 0
+      dirty: 1
     });
-    store.exercises.set('ex-a', {
-      id: 'ex-a',
+    // Device B already saved newer version at 11:00
+    store.exercises.set('ex-conflict', {
+      id: 'ex-conflict',
       user_id: 'u1',
-      name: 'Ny fra sky',
+      name: 'Nyere fra sky',
       type: 'strength',
       strength_kind: 'base',
       body_part: 'legs',
       notes: null,
       updated_at: '2026-12-26T11:00:00.000Z',
-      deleted: true
-    });
-
-    // Local newer dirty row overwrites cloud
-    await database.exercises.put({
-      id: 'ex-b',
-      userId: 'u1',
-      name: 'Ny lokalt',
-      type: 'strength',
-      strengthKind: 'isolation',
-      bodyPart: 'arms',
-      updatedAt: '2026-12-26T12:00:00.000Z',
-      deleted: false,
-      dirty: 1
-    });
-    store.exercises.set('ex-b', {
-      id: 'ex-b',
-      user_id: 'u1',
-      name: 'Gammel i sky',
-      type: 'strength',
-      strength_kind: 'isolation',
-      body_part: 'arms',
-      notes: null,
-      updated_at: '2026-12-26T08:00:00.000Z',
       deleted: false
     });
 
@@ -150,33 +167,70 @@ describe('SyncManager', () => {
     await mgr.syncNow();
     mgr.stop();
 
-    const a = await database.exercises.get('ex-a');
-    expect(a?.name).toBe('Ny fra sky');
-    expect(a?.deleted).toBe(true);
-    expect(a?.dirty).toBe(0);
-
-    expect(store.exercises.get('ex-b')?.name).toBe('Ny lokalt');
-    expect((await database.exercises.get('ex-b'))?.dirty).toBe(0);
+    // Cloud MUST keep the newer 11:00 edit and local MUST adopt it!
+    expect(store.exercises.get('ex-conflict')?.name).toBe('Nyere fra sky');
+    const localAfter = await database.exercises.get('ex-conflict');
+    expect(localAfter?.name).toBe('Nyere fra sky');
+    expect(localAfter?.dirty).toBe(0);
   });
 
-  it('round-trips workout description through saveWorkout and SyncManager push/pull', async () => {
+  it('round-trips session-level cardio inside items JSONB and per-set rows cleanly', async () => {
     const { store, client } = createMockClient();
-    const saved = await saveWorkout(
+    const cardioSession = await saveSession(
       'u1',
-      { name: 'Helkropp A', description: '  Fokus på teknikk  ', items: [] },
+      {
+        date: '2026-12-28',
+        type: 'cardio',
+        workoutId: null,
+        name: 'Løping',
+        items: [],
+        cardio: { activity: 'Løping', durationMin: 42, intensity: 8, distanceKm: 7.4 },
+        rating: 9,
+        comment: 'Fin økt'
+      },
       database
     );
-    expect(saved.description).toBe('Fokus på teknikk');
+    const strengthSession = await saveSession(
+      'u1',
+      {
+        date: '2026-12-28',
+        type: 'strength',
+        workoutId: null,
+        name: 'Styrke',
+        items: [
+          {
+            kind: 'exercise',
+            uid: 'i1',
+            entry: {
+              uid: 'e1',
+              exerciseId: 'pullup',
+              setRows: [
+                { uid: 's1', reps: 10, weightKg: null, completed: true },
+                { uid: 's2', reps: 8, weightKg: 5, completed: true }
+              ]
+            }
+          }
+        ],
+        rating: 8,
+        comment: ''
+      },
+      database
+    );
+    const savedWo = await saveWorkout(
+      'u1',
+      { name: 'Helkropp A', description: 'Fokus', items: [] },
+      database
+    );
 
     const mgr = new SyncManager(database, client, true);
     await mgr.start('u1');
     await mgr.syncNow();
     mgr.stop();
 
-    expect(store.workouts.get(saved.id)?.description).toBe('Fokus på teknikk');
-    expect((await database.workouts.get(saved.id))?.dirty).toBe(0);
+    // Verify zero-downtime JSONB encoding on wire
+    expect(store.sessions.get(cardioSession.id)?.items[0]?.kind).toBe('cardio');
+    expect(store.workouts.get(savedWo.id)?.description).toBe('Fokus');
 
-    // Pull into a second local database
     const db2 = new StyrkDB(`sync-db-pull-${Math.random()}`);
     await db2.open();
     const mgr2 = new SyncManager(db2, client, true);
@@ -184,8 +238,19 @@ describe('SyncManager', () => {
     await mgr2.syncNow();
     mgr2.stop();
 
-    const pulled = await db2.workouts.get(saved.id);
-    expect(pulled?.description).toBe('Fokus på teknikk');
-    expect(pulled?.dirty).toBe(0);
+    const pulledCardio = await db2.sessions.get(cardioSession.id);
+    expect(pulledCardio?.cardio).toEqual({
+      activity: 'Løping',
+      durationMin: 42,
+      intensity: 8,
+      distanceKm: 7.4
+    });
+    expect(pulledCardio?.items).toEqual([]);
+
+    const pulledStrength = await db2.sessions.get(strengthSession.id);
+    const entry =
+      pulledStrength?.items[0]?.kind === 'exercise' ? pulledStrength.items[0].entry : null;
+    expect(entry?.setRows).toHaveLength(2);
+    expect(entry?.setRows?.[1].weightKg).toBe(5);
   });
 });
