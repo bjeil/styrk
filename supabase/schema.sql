@@ -1,5 +1,5 @@
 -- Styrk database schema (eget Postgres-skjema slik at flere apper kan dele Supabase-prosjekt).
--- Kjør dette skriptet i Supabase Dashboard -> SQL Editor.
+-- Kjør dette skriptet i Supabase Dashboard -> SQL Editor (idempotent).
 -- Husk også å legge til «styrk» under Project Settings -> API -> Exposed schemas.
 
 create schema if not exists styrk;
@@ -21,6 +21,7 @@ create table if not exists styrk.exercises (
 );
 
 create index if not exists exercises_user_id_idx on styrk.exercises(user_id);
+create index if not exists exercises_user_updated_idx on styrk.exercises(user_id, updated_at);
 
 create table if not exists styrk.workouts (
   id uuid primary key,
@@ -35,6 +36,7 @@ create table if not exists styrk.workouts (
 alter table styrk.workouts add column if not exists description text;
 
 create index if not exists workouts_user_id_idx on styrk.workouts(user_id);
+create index if not exists workouts_user_updated_idx on styrk.workouts(user_id, updated_at);
 
 create table if not exists styrk.sessions (
   id uuid primary key,
@@ -53,14 +55,44 @@ create table if not exists styrk.sessions (
 create index if not exists sessions_user_id_idx on styrk.sessions(user_id);
 create index if not exists sessions_user_date_idx on styrk.sessions(user_id, date);
 create index if not exists sessions_workout_id_idx on styrk.sessions(workout_id);
+create index if not exists sessions_user_updated_idx on styrk.sessions(user_id, updated_at);
 
--- Tilganger
-grant usage on schema styrk to anon, authenticated;
+-- Server-side last-write-wins beskyttelse: hindrer at en eldre offline-rad
+-- overskriver en nyere skyrad ved samtidige oppdateringer.
+create or replace function styrk.enforce_lww_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.updated_at < old.updated_at then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists exercises_lww_guard on styrk.exercises;
+create trigger exercises_lww_guard
+  before update on styrk.exercises
+  for each row execute function styrk.enforce_lww_updated_at();
+
+drop trigger if exists workouts_lww_guard on styrk.workouts;
+create trigger workouts_lww_guard
+  before update on styrk.workouts
+  for each row execute function styrk.enforce_lww_updated_at();
+
+drop trigger if exists sessions_lww_guard on styrk.sessions;
+create trigger sessions_lww_guard
+  before update on styrk.sessions
+  for each row execute function styrk.enforce_lww_updated_at();
+
+-- Tilganger (minste privilegium: anon trenger ikke tilgang til styrk-skjemaet)
+revoke usage on schema styrk from anon;
+grant usage on schema styrk to authenticated;
 grant select, insert, update, delete on all tables in schema styrk to authenticated;
 
 -- Row Level Security (eier-policyer).
--- Selv om idénotatet nevnte at RLS ikke var nødvendig for øvelsene, er RLS påkrevd
--- i Supabase når anon-nøkkelen er offentlig i nettleseren, slik at hver bruker kun ser egne data.
 alter table styrk.exercises enable row level security;
 alter table styrk.workouts enable row level security;
 alter table styrk.sessions enable row level security;

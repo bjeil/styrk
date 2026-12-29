@@ -11,19 +11,20 @@ import {
 import { Badge, EmptyState, Modal } from '../components/ui';
 import { formatNumber, formatShortDate } from '../lib/dates';
 import { exerciseHistory } from '../lib/history';
-import { computeWeightTrend } from '../lib/stats';
-import { chartTheme } from '../lib/theme';
+import { computeExercisePRs, computeWeightTrend } from '../lib/stats';
+import { chartTheme, type ThemeMode } from '../lib/theme';
 import {
   BODY_PARTS,
   BODY_PART_LABELS,
-  EXERCISE_TYPE_LABELS,
   STRENGTH_KIND_LABELS,
   type BodyPart,
   type Exercise,
   type ExerciseType,
   type Session,
-  type StrengthKind
+  type StrengthKind,
+  type Workout
 } from '../lib/types';
+import { flattenEntries } from '../lib/workoutOps';
 
 export interface ExerciseDraft {
   id?: string;
@@ -35,12 +36,16 @@ export interface ExerciseDraft {
 }
 
 export function ExercisesPage({
+  theme,
   exercises,
+  workouts,
   sessions,
   onSaveExercise,
   onDeleteExercise
 }: {
+  theme: ThemeMode;
   exercises: Exercise[];
+  workouts: Workout[];
   sessions: Session[];
   onSaveExercise: (draft: ExerciseDraft) => Promise<void>;
   onDeleteExercise: (id: string) => Promise<void>;
@@ -49,23 +54,22 @@ export function ExercisesPage({
   const [detailEx, setDetailEx] = useState<Exercise | null>(null);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | ExerciseType>('all');
   const [bodyFilter, setBodyFilter] = useState<'all' | BodyPart>('all');
 
-  const hasFilters = search.trim() !== '' || typeFilter !== 'all' || bodyFilter !== 'all';
+  const hasFilters = search.trim() !== '' || bodyFilter !== 'all';
 
   const filteredExercises = useMemo(() => {
     const q = search.trim().toLowerCase();
     return exercises.filter((ex) => {
-      if (typeFilter !== 'all' && ex.type !== typeFilter) return false;
-      if (typeFilter !== 'cardio' && bodyFilter !== 'all' && ex.bodyPart !== bodyFilter) return false;
+      if (ex.type === 'strength' && bodyFilter !== 'all' && ex.bodyPart !== bodyFilter) return false;
+      if (ex.type === 'cardio' && bodyFilter !== 'all') return false;
       if (q) {
         const hay = `${ex.name} ${ex.notes ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [exercises, search, typeFilter, bodyFilter]);
+  }, [exercises, search, bodyFilter]);
 
   const grouped = useMemo(() => {
     const strengthGroups = BODY_PARTS.map((bp) => ({
@@ -73,8 +77,8 @@ export function ExercisesPage({
       label: BODY_PART_LABELS[bp],
       items: filteredExercises.filter((e) => e.type === 'strength' && e.bodyPart === bp)
     })).filter((g) => g.items.length > 0);
-    const cardioItems = filteredExercises.filter((e) => e.type === 'cardio');
-    return { strengthGroups, cardioItems };
+    const legacyCardioItems = filteredExercises.filter((e) => e.type === 'cardio');
+    return { strengthGroups, legacyCardioItems };
   }, [filteredExercises]);
 
   const detailHistory = useMemo(
@@ -90,11 +94,28 @@ export function ExercisesPage({
     [detailEx, sessions]
   );
 
-  const ct = chartTheme();
+  const detailPRs = useMemo(
+    () =>
+      detailEx && detailEx.type === 'strength'
+        ? computeExercisePRs(sessions, detailEx.id)
+        : null,
+    [detailEx, sessions]
+  );
+
+  const ct = chartTheme(theme);
+
+  function countUsage(exerciseId: string): { workoutCount: number; sessionCount: number } {
+    const workoutCount = workouts.filter(
+      (w) => !w.deleted && flattenEntries(w.items).some((e) => e.exerciseId === exerciseId)
+    ).length;
+    const sessionCount = sessions.filter(
+      (s) => !s.deleted && flattenEntries(s.items).some((e) => e.exerciseId === exerciseId)
+    ).length;
+    return { workoutCount, sessionCount };
+  }
 
   function resetFilters() {
     setSearch('');
-    setTypeFilter('all');
     setBodyFilter('all');
   }
 
@@ -142,6 +163,10 @@ export function ExercisesPage({
         </button>
       </div>
 
+      <p className="text-[11px] text-app-muted px-1">
+        Cardio logges nå direkte som egen <strong>Cardioøkt</strong> under Logg — du trenger ikke å opprette cardioøvelser her.
+      </p>
+
       {exercises.length > 0 && (
         <div className="card p-3 space-y-2.5">
           <input
@@ -153,63 +178,41 @@ export function ExercisesPage({
             onChange={(e) => setSearch(e.target.value)}
           />
           <div className="flex flex-wrap gap-1.5">
-            {(['all', 'strength', 'cardio'] as const).map((t) => (
+            <button
+              type="button"
+              aria-pressed={bodyFilter === 'all'}
+              onClick={() => setBodyFilter('all')}
+              className={`chip ${
+                bodyFilter === 'all'
+                  ? 'border-app-strength bg-app-strength/20 text-app-text'
+                  : 'border-app-border/15 text-app-muted'
+              }`}
+            >
+              Alle deler
+            </button>
+            {BODY_PARTS.map((bp) => (
               <button
-                key={t}
+                key={bp}
                 type="button"
-                aria-pressed={typeFilter === t}
-                onClick={() => {
-                  setTypeFilter(t);
-                  if (t === 'cardio') setBodyFilter('all');
-                }}
+                aria-pressed={bodyFilter === bp}
+                onClick={() => setBodyFilter(bp)}
                 className={`chip ${
-                  typeFilter === t
+                  bodyFilter === bp
                     ? 'border-app-strength bg-app-strength/20 text-app-text'
                     : 'border-app-border/15 text-app-muted'
                 }`}
               >
-                {t === 'all' ? 'Alle' : EXERCISE_TYPE_LABELS[t]}
+                {BODY_PART_LABELS[bp]}
               </button>
             ))}
           </div>
-          {typeFilter !== 'cardio' && (
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                aria-pressed={bodyFilter === 'all'}
-                onClick={() => setBodyFilter('all')}
-                className={`chip ${
-                  bodyFilter === 'all'
-                    ? 'border-app-border/40 bg-app-surface-2 text-app-text'
-                    : 'border-app-border/15 text-app-muted'
-                }`}
-              >
-                Alle deler
-              </button>
-              {BODY_PARTS.map((bp) => (
-                <button
-                  key={bp}
-                  type="button"
-                  aria-pressed={bodyFilter === bp}
-                  onClick={() => setBodyFilter(bp)}
-                  className={`chip ${
-                    bodyFilter === bp
-                      ? 'border-app-border/40 bg-app-surface-2 text-app-text'
-                      : 'border-app-border/15 text-app-muted'
-                  }`}
-                >
-                  {BODY_PART_LABELS[bp]}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
 
       {exercises.length === 0 ? (
         <EmptyState
-          title="Ingen øvelser ennå"
-          description="Legg til styrke- og cardioøvelser for å bygge øktplaner og logge trening."
+          title="Ingen styrkeøvelser ennå"
+          description="Legg til styrkeøvelser for å bygge øktplaner og logge sett, reps og vekt."
           action={
             <button
               type="button"
@@ -230,7 +233,7 @@ export function ExercisesPage({
       ) : filteredExercises.length === 0 ? (
         <EmptyState
           title="Ingen treff"
-          description="Ingen øvelser matcher søket eller valgte filtre."
+          description="Ingen øvelser matcher søket eller valgt kroppsdel."
           action={
             <button type="button" onClick={resetFilters} className="btn-ghost">
               Nullstill filter
@@ -254,8 +257,9 @@ export function ExercisesPage({
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-app-text truncate">{ex.name}</div>
-                      <div className="text-[11px] text-app-muted">
+                      <div className="text-[11px] text-app-muted truncate">
                         {ex.strengthKind ? STRENGTH_KIND_LABELS[ex.strengthKind] : 'Styrke'}
+                        {ex.notes ? ` · ${ex.notes}` : ''}
                       </div>
                     </div>
                     <Badge tone="strength">Styrke</Badge>
@@ -265,13 +269,13 @@ export function ExercisesPage({
             </section>
           ))}
 
-          {grouped.cardioItems.length > 0 && (
+          {grouped.legacyCardioItems.length > 0 && (
             <section className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-app-muted px-1">
-                Cardio ({grouped.cardioItems.length})
+                Eldre cardioøvelser ({grouped.legacyCardioItems.length})
               </h3>
-              <div className="card divide-y divide-app-border/10 overflow-hidden">
-                {grouped.cardioItems.map((ex) => (
+              <div className="card divide-y divide-app-border/10 overflow-hidden opacity-85">
+                {grouped.legacyCardioItems.map((ex) => (
                   <button
                     key={ex.id}
                     type="button"
@@ -280,7 +284,7 @@ export function ExercisesPage({
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-app-text truncate">{ex.name}</div>
-                      <div className="text-[11px] text-app-muted">Tid og intensitet</div>
+                      <div className="text-[11px] text-app-muted">Legacy – nye økter logges som Cardioøkt</div>
                     </div>
                     <Badge tone="cardio">Cardio</Badge>
                   </button>
@@ -294,7 +298,7 @@ export function ExercisesPage({
       {/* Opprett / rediger modal */}
       <Modal
         open={formDraft !== null}
-        title={formDraft?.id ? 'Rediger øvelse' : 'Ny øvelse'}
+        title={formDraft?.id ? 'Rediger øvelse' : 'Ny styrkeøvelse'}
         onClose={() => setFormDraft(null)}
       >
         {formDraft && (
@@ -309,52 +313,10 @@ export function ExercisesPage({
                 className="input-field"
                 value={formDraft.name}
                 onChange={(e) => setFormDraft({ ...formDraft, name: e.target.value })}
-                placeholder="F.eks. Knebøy, Benkpress, Løping"
+                placeholder="F.eks. Knebøy, Benkpress, Pull-ups"
                 required
                 autoFocus
               />
-            </div>
-
-            <div>
-              <span className="block text-xs font-medium text-app-muted mb-1">Type</span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFormDraft({
-                      ...formDraft,
-                      type: 'strength',
-                      strengthKind: formDraft.strengthKind ?? 'base',
-                      bodyPart: formDraft.bodyPart ?? 'legs'
-                    })
-                  }
-                  className={`rounded-xl py-2 text-sm font-semibold border ${
-                    formDraft.type === 'strength'
-                      ? 'border-app-strength bg-app-strength/20 text-app-strength'
-                      : 'border-app-border/20 text-app-muted'
-                  }`}
-                >
-                  Styrke
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFormDraft({
-                      ...formDraft,
-                      type: 'cardio',
-                      strengthKind: null,
-                      bodyPart: null
-                    })
-                  }
-                  className={`rounded-xl py-2 text-sm font-semibold border ${
-                    formDraft.type === 'cardio'
-                      ? 'border-app-cardio bg-app-cardio/20 text-app-cardio'
-                      : 'border-app-border/20 text-app-muted'
-                  }`}
-                >
-                  Cardio
-                </button>
-              </div>
             </div>
 
             {formDraft.type === 'strength' && (
@@ -405,7 +367,7 @@ export function ExercisesPage({
 
             <div>
               <label htmlFor="ex-notes" className="block text-xs font-medium text-app-muted mb-1">
-                Notat (valgfritt)
+                Notat (vises under logging, valgfritt)
               </label>
               <input
                 id="ex-notes"
@@ -413,7 +375,7 @@ export function ExercisesPage({
                 className="input-field"
                 value={formDraft.notes ?? ''}
                 onChange={(e) => setFormDraft({ ...formDraft, notes: e.target.value })}
-                placeholder="Tips til teknikk eller oppsett"
+                placeholder="F.eks. setehøyde, grep eller teknikk-tips"
               />
             </div>
 
@@ -422,14 +384,19 @@ export function ExercisesPage({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (window.confirm(`Slette øvelsen «${formDraft.name}»?`)) {
+                    const usage = countUsage(formDraft.id!);
+                    const detail =
+                      usage.workoutCount > 0 || usage.sessionCount > 0
+                        ? `\n\nØvelsen brukes i ${usage.workoutCount} øktplan(er) og ${usage.sessionCount} logget(e) økt(er). Navnet beholdes som «${formDraft.name} (arkivert)» i historikken.`
+                        : '';
+                    if (window.confirm(`Arkivere øvelsen «${formDraft.name}»?${detail}`)) {
                       await onDeleteExercise(formDraft.id!);
                       setFormDraft(null);
                     }
                   }}
                   className="btn-danger"
                 >
-                  Slett
+                  Arkiver
                 </button>
               )}
               <button
@@ -482,7 +449,30 @@ export function ExercisesPage({
               </button>
             </div>
 
-            {detailEx.notes && <p className="text-xs text-app-muted">{detailEx.notes}</p>}
+            {detailEx.notes && <p className="text-xs text-app-strength/90">{detailEx.notes}</p>}
+
+            {detailPRs && (detailPRs.maxWeightKg != null || detailPRs.bestE1rm != null) && (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-app-surface-deep border border-app-border/10 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wide text-app-muted">PR maks vekt</div>
+                  <div className="text-base font-bold text-app-strength tabular-nums">
+                    {detailPRs.maxWeightKg != null ? `${formatNumber(detailPRs.maxWeightKg)} kg` : '–'}
+                  </div>
+                  {detailPRs.maxWeightDate && (
+                    <div className="text-[10px] text-app-muted">{formatShortDate(detailPRs.maxWeightDate)}</div>
+                  )}
+                </div>
+                <div className="rounded-xl bg-app-surface-deep border border-app-border/10 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wide text-app-muted">Beste e1RM</div>
+                  <div className="text-base font-bold text-app-cardio tabular-nums">
+                    {detailPRs.bestE1rm != null ? `${formatNumber(detailPRs.bestE1rm)} kg` : '–'}
+                  </div>
+                  {detailPRs.bestE1rmDate && (
+                    <div className="text-[10px] text-app-muted">{formatShortDate(detailPRs.bestE1rmDate)}</div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {detailEx.type === 'strength' && detailTrend.length >= 2 && (
               <div className="space-y-1">
@@ -546,9 +536,8 @@ export function ExercisesPage({
                           </>
                         ) : (
                           <>
-                            <th className="px-2.5 py-2 text-right font-medium">Sett</th>
-                            <th className="px-2.5 py-2 text-right font-medium">Reps</th>
-                            <th className="px-2.5 py-2 text-right font-medium">Vekt</th>
+                            <th className="px-2.5 py-2 text-left font-medium">Sett</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Maks</th>
                           </>
                         )}
                       </tr>
@@ -556,7 +545,9 @@ export function ExercisesPage({
                     <tbody className="divide-y divide-app-border/10 tabular-nums">
                       {detailHistory.map((h, i) => (
                         <tr key={`${h.sessionId}-${i}`}>
-                          <td className="px-2.5 py-2 text-app-text">{formatShortDate(h.date)}</td>
+                          <td className="px-2.5 py-2 text-app-text whitespace-nowrap">
+                            {formatShortDate(h.date)}
+                          </td>
                           {detailEx.type === 'cardio' ? (
                             <>
                               <td className="px-2.5 py-2 text-right">
@@ -568,10 +559,11 @@ export function ExercisesPage({
                             </>
                           ) : (
                             <>
-                              <td className="px-2.5 py-2 text-right">{h.sets ?? '–'}</td>
-                              <td className="px-2.5 py-2 text-right">{h.reps ?? '–'}</td>
-                              <td className="px-2.5 py-2 text-right font-semibold text-app-strength">
-                                {h.weightKg != null ? `${formatNumber(h.weightKg)} kg` : '–'}
+                              <td className="px-2.5 py-2 text-app-muted text-[11px]">
+                                {h.setsDetailText || h.summaryText || '–'}
+                              </td>
+                              <td className="px-2.5 py-2 text-right font-semibold text-app-strength whitespace-nowrap">
+                                {h.maxWeightKg != null ? `${formatNumber(h.maxWeightKg)} kg` : '–'}
                               </td>
                             </>
                           )}

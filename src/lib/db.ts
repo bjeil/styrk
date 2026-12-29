@@ -1,6 +1,18 @@
 import Dexie, { type Table } from 'dexie';
+import type { FullBackupPayload } from './csv';
 import { makeId } from './ids';
-import { normalizeExercise, type BodyPart, type Exercise, type ExerciseType, type LogItem, type PlanItem, type Session, type StrengthKind, type Workout } from './types';
+import {
+  normalizeExercise,
+  type BodyPart,
+  type CardioDetails,
+  type Exercise,
+  type ExerciseType,
+  type LogItem,
+  type PlanItem,
+  type Session,
+  type StrengthKind,
+  type Workout
+} from './types';
 
 export interface KvRow {
   key: string;
@@ -46,11 +58,14 @@ export function nowIso(): string {
 
 // --- Exercises ---
 
-export async function listExercises(userId: string): Promise<Exercise[]> {
-  const rows = await db.exercises.where('userId').equals(userId).toArray();
-  return rows
-    .filter((r) => !r.deleted)
-    .sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+export async function listAllExercises(userId: string, database: StyrkDB = db): Promise<Exercise[]> {
+  const rows = await database.exercises.where('userId').equals(userId).toArray();
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+}
+
+export async function listExercises(userId: string, database: StyrkDB = db): Promise<Exercise[]> {
+  const rows = await listAllExercises(userId, database);
+  return rows.filter((r) => !r.deleted);
 }
 
 export async function saveExercise(
@@ -101,8 +116,8 @@ export async function deleteExercise(userId: string, id: string, database: Styrk
 
 // --- Workouts ---
 
-export async function listWorkouts(userId: string): Promise<Workout[]> {
-  const rows = await db.workouts.where('userId').equals(userId).toArray();
+export async function listWorkouts(userId: string, database: StyrkDB = db): Promise<Workout[]> {
+  const rows = await database.workouts.where('userId').equals(userId).toArray();
   return rows
     .filter((r) => !r.deleted)
     .sort((a, b) => a.name.localeCompare(b.name, 'nb'));
@@ -142,8 +157,8 @@ export async function deleteWorkout(userId: string, id: string, database: StyrkD
 
 // --- Sessions ---
 
-export async function listSessions(userId: string): Promise<Session[]> {
-  const rows = await db.sessions.where('userId').equals(userId).toArray();
+export async function listSessions(userId: string, database: StyrkDB = db): Promise<Session[]> {
+  const rows = await database.sessions.where('userId').equals(userId).toArray();
   return rows
     .filter((r) => !r.deleted)
     .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
@@ -165,19 +180,33 @@ export async function saveSession(
     workoutId: string | null;
     name: string;
     items: LogItem[];
+    cardio?: CardioDetails | null;
     rating: number | null;
     comment: string;
   },
   database: StyrkDB = db
 ): Promise<Session> {
+  const fallbackName =
+    input.type === 'cardio' ? input.cardio?.activity?.trim() || 'Cardioøkt' : 'Styrkeøkt';
+  const cardio: CardioDetails | null =
+    input.type === 'cardio'
+      ? {
+          activity: input.cardio?.activity?.trim() || input.name.trim() || 'Cardioøkt',
+          durationMin: input.cardio?.durationMin ?? null,
+          intensity: input.cardio?.intensity ?? null,
+          distanceKm: input.cardio?.distanceKm ?? null
+        }
+      : null;
+
   const record: Session = {
     id: input.id ?? makeId(),
     userId,
     date: input.date,
     type: input.type,
     workoutId: input.workoutId,
-    name: input.name.trim() || (input.type === 'cardio' ? 'Cardioøkt' : 'Styrkeøkt'),
-    items: input.items,
+    name: input.name.trim() || fallbackName,
+    items: input.type === 'cardio' ? [] : input.items,
+    cardio,
     rating: input.rating,
     comment: input.comment.trim(),
     updatedAt: nowIso(),
@@ -201,6 +230,63 @@ export async function deleteSession(userId: string, id: string, database: StyrkD
   if (database === db) notifyChange();
 }
 
+// --- Import ---
+
+export async function importFullBackup(
+  userId: string,
+  payload: FullBackupPayload,
+  database: StyrkDB = db
+): Promise<{ exercises: number; workouts: number; sessions: number }> {
+  const stamp = nowIso();
+  await database.transaction(
+    'rw',
+    database.exercises,
+    database.workouts,
+    database.sessions,
+    async () => {
+      for (const ex of payload.exercises) {
+        const normalized = normalizeExercise({
+          type: ex.type,
+          strengthKind: ex.strengthKind ?? null,
+          bodyPart: ex.bodyPart ?? null
+        });
+        await database.exercises.put({
+          ...ex,
+          ...normalized,
+          userId,
+          updatedAt: stamp,
+          deleted: false,
+          dirty: 1
+        });
+      }
+      for (const w of payload.workouts) {
+        await database.workouts.put({
+          ...w,
+          userId,
+          updatedAt: stamp,
+          deleted: false,
+          dirty: 1
+        });
+      }
+      for (const s of payload.sessions) {
+        await database.sessions.put({
+          ...s,
+          userId,
+          updatedAt: stamp,
+          deleted: false,
+          dirty: 1
+        });
+      }
+    }
+  );
+  if (database === db) notifyChange();
+  return {
+    exercises: payload.exercises.length,
+    workouts: payload.workouts.length,
+    sessions: payload.sessions.length
+  };
+}
+
 // --- KV helpers ---
 
 export async function kvGet<T>(key: string, database: StyrkDB = db): Promise<T | undefined> {
@@ -210,13 +296,4 @@ export async function kvGet<T>(key: string, database: StyrkDB = db): Promise<T |
 
 export async function kvSet<T>(key: string, value: T, database: StyrkDB = db): Promise<void> {
   await database.kv.put({ key, value });
-}
-
-export async function clearUserData(userId: string, database: StyrkDB = db): Promise<void> {
-  await database.transaction('rw', database.exercises, database.workouts, database.sessions, async () => {
-    await database.exercises.where('userId').equals(userId).delete();
-    await database.workouts.where('userId').equals(userId).delete();
-    await database.sessions.where('userId').equals(userId).delete();
-  });
-  if (database === db) notifyChange();
 }

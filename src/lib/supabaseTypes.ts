@@ -1,9 +1,12 @@
 import type {
   BodyPart,
+  CardioDetails,
   Exercise,
   ExerciseType,
   LogItem,
   PlanItem,
+  SerializedCardioItem,
+  SerializedSessionItem,
   Session,
   StrengthKind,
   Workout
@@ -38,7 +41,7 @@ export interface SessionRow {
   type: ExerciseType;
   workout_id: string | null;
   name: string;
-  items: LogItem[];
+  items: SerializedSessionItem[];
   rating: number | null;
   comment: string;
   updated_at: string;
@@ -99,7 +102,27 @@ export function rowToWorkout(row: WorkoutRow): Workout {
   };
 }
 
+function isCardioItem(item: SerializedSessionItem): item is SerializedCardioItem {
+  return item != null && typeof item === 'object' && item.kind === 'cardio';
+}
+
+/**
+ * Serialiserer `Session` til `SessionRow` uten ny SQL-kolonne:
+ * session-level `cardio` kodes som `{ kind: 'cardio', ... }` inne i `items` JSONB.
+ */
 export function sessionToRow(s: Session): SessionRow {
+  const items: SerializedSessionItem[] = [...s.items];
+  if (s.type === 'cardio' && s.cardio) {
+    const cardioItem: SerializedCardioItem = {
+      kind: 'cardio',
+      uid: 'cardio',
+      activity: s.cardio.activity,
+      durationMin: s.cardio.durationMin ?? null,
+      intensity: s.cardio.intensity ?? null,
+      distanceKm: s.cardio.distanceKm ?? null
+    };
+    items.unshift(cardioItem);
+  }
   return {
     id: s.id,
     user_id: s.userId,
@@ -107,7 +130,7 @@ export function sessionToRow(s: Session): SessionRow {
     type: s.type,
     workout_id: s.workoutId,
     name: s.name,
-    items: s.items,
+    items,
     rating: s.rating,
     comment: s.comment ?? '',
     updated_at: s.updatedAt,
@@ -116,6 +139,21 @@ export function sessionToRow(s: Session): SessionRow {
 }
 
 export function rowToSession(row: SessionRow): Session {
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  let cardio: CardioDetails | null = null;
+  const items: LogItem[] = [];
+  for (const item of rawItems) {
+    if (isCardioItem(item)) {
+      cardio = {
+        activity: item.activity ?? row.name,
+        durationMin: item.durationMin ?? null,
+        intensity: item.intensity ?? null,
+        distanceKm: item.distanceKm ?? null
+      };
+    } else {
+      items.push(item);
+    }
+  }
   return {
     id: row.id,
     userId: row.user_id,
@@ -123,7 +161,8 @@ export function rowToSession(row: SessionRow): Session {
     type: row.type,
     workoutId: row.workout_id,
     name: row.name,
-    items: Array.isArray(row.items) ? row.items : [],
+    items,
+    cardio,
     rating: row.rating,
     comment: row.comment ?? '',
     updatedAt: row.updated_at,

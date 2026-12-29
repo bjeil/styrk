@@ -1,12 +1,19 @@
 export function RatingPicker({
   value,
   onChange,
-  label = 'Vurdering (1–10)'
+  label = 'Vurdering (1–10)',
+  tone = 'strength'
 }: {
   value: number | null;
   onChange: (val: number | null) => void;
   label?: string;
+  tone?: 'strength' | 'cardio';
 }) {
+  const activeClass =
+    tone === 'cardio'
+      ? 'bg-app-cardio border-app-cardio text-brand-blue-deep'
+      : 'bg-app-strength border-app-strength text-app-on-strength';
+
   return (
     <div>
       <div className="flex items-center justify-between mb-1.5">
@@ -34,7 +41,7 @@ export function RatingPicker({
               className={[
                 'rounded-lg py-2 text-xs font-semibold tabular-nums transition border',
                 active
-                  ? 'bg-app-strength border-app-strength text-brand-blue-deep'
+                  ? activeClass
                   : 'border-app-border/15 bg-app-surface-deep text-app-text hover:bg-app-hover/10'
               ].join(' ')}
             >

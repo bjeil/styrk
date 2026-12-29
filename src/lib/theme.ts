@@ -36,26 +36,19 @@ export function isLightTheme(): boolean {
   return document.documentElement.classList.contains('light');
 }
 
-function cssVar(name: string, fallback: string): string {
-  if (typeof document === 'undefined') return fallback;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
-}
-
-function rgbTriplet(name: string, fallback: string): string {
-  const v = cssVar(name, fallback);
-  return `rgb(${v.replace(/\s+/g, ', ')})`;
-}
-
-export function chartTheme() {
-  const light = isLightTheme();
+/**
+ * Deterministiske farger for Recharts basert direkte på React `theme`-state.
+ * Unngår at grafer henger ett render etter når `useEffect` oppdaterer `.light`.
+ */
+export function chartTheme(mode?: ThemeMode) {
+  const light = mode ? mode === 'light' : isLightTheme();
   return {
-    tick: rgbTriplet('--chart-tick', light ? '51 65 85' : '203 213 225'),
-    grid: rgbTriplet('--chart-grid', light ? '15 23 42' : '255 255 255'),
-    tooltipBg: rgbTriplet('--chart-tooltip-bg', light ? '255 255 255' : '29 58 84'),
+    tick: light ? 'rgb(51, 65, 85)' : 'rgb(203, 213, 225)',
+    grid: light ? 'rgb(15, 23, 42)' : 'rgb(255, 255, 255)',
+    tooltipBg: light ? 'rgb(255, 255, 255)' : 'rgb(29, 58, 84)',
     tooltipBorder: light ? 'rgba(15, 23, 42, 0.2)' : 'rgba(255, 255, 255, 0.15)',
-    text: rgbTriplet('--app-text', light ? '15 23 42' : '248 250 252'),
-    strength: rgbTriplet('--app-strength', light ? '180 132 18' : '219 192 103'),
-    cardio: rgbTriplet('--app-cardio', light ? '2 132 199' : '56 189 248')
+    text: light ? 'rgb(15, 23, 42)' : 'rgb(248, 250, 252)',
+    strength: light ? 'rgb(180, 132, 18)' : 'rgb(219, 192, 103)',
+    cardio: light ? 'rgb(2, 132, 199)' : 'rgb(56, 189, 248)'
   };
 }

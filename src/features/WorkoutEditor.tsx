@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ItemsEditor } from '../components/ItemsEditor';
+import { PlanItemsEditor } from '../components/PlanItemsEditor';
 import type { BodyPart, Exercise, ExerciseType, PlanItem, StrengthKind } from '../lib/types';
 
 export interface WorkoutDraft {
@@ -12,6 +12,7 @@ export interface WorkoutDraft {
 export function WorkoutEditor({
   initial,
   exercises,
+  allExercisesById,
   onSave,
   onDelete,
   onCancel,
@@ -19,6 +20,7 @@ export function WorkoutEditor({
 }: {
   initial: WorkoutDraft;
   exercises: Exercise[];
+  allExercisesById?: Map<string, Exercise>;
   onSave: (draft: WorkoutDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
   onCancel: () => void;
@@ -87,10 +89,10 @@ export function WorkoutEditor({
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-app-text px-1">Øvelser og supersett</h3>
-        <ItemsEditor
-          mode="plan"
+        <PlanItemsEditor
           items={draft.items}
           exercises={exercises}
+          allExercisesById={allExercisesById}
           onChange={(items) => setDraft((p) => ({ ...p, items }))}
           onCreateExercise={onCreateExercise}
         />
